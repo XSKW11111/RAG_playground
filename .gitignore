@@ -42,3 +42,5 @@ build/
 specs/
 .claude/
 .cursor/
+
+rag-1/

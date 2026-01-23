@@ -12,11 +12,12 @@ import xml.etree.ElementTree as ET
 
 import requests
 from bs4 import BeautifulSoup
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
 
 from utils.logger import get_logger
 from utils.fetch_models import FetchError, FetchResult, BatchFetchResult
+from utils.util import determine_http_error_type
 
 
 # ============================================================================
@@ -156,6 +157,9 @@ class LearningResourceManager:
                         url=url, path=path, changefreq=changefreq, priority=priority
                     )
                 )
+
+            if not urls:
+                raise ParseError("No valid URLs found in sitemap XML")
 
             return urls
         except ET.ParseError as e:
@@ -347,6 +351,9 @@ class LearningResourceManager:
 
             self.logger.info(f"Fetching page: {url}")
             response = requests.get(url, timeout=self.timeout)
+
+            # Store status_code before raise_for_status() in case exception doesn't have response
+            status_code = response.status_code
             response.raise_for_status()
 
             article = self.parse_html(response.text, url)
@@ -355,13 +362,9 @@ class LearningResourceManager:
             return FetchResult[Article](success=True, data=article)
 
         except requests.exceptions.HTTPError as e:
-            status_code = e.response.status_code if hasattr(e, "response") else None
-            if status_code == 404:
-                error_type = "not_found"
-            elif status_code == 429:
-                error_type = "rate_limited"
-            else:
-                error_type = "network"
+            error_type, status_code = determine_http_error_type(
+                e, fallback_status_code=status_code
+            )
             self.logger.warning(
                 f"HTTP error fetching {url}: {e} (status: {status_code})"
             )

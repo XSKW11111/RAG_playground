@@ -1,7 +1,7 @@
 """Unit tests for Learning Resource Manager."""
 
 import unittest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch
 from datetime import datetime
 
 import requests
@@ -15,6 +15,7 @@ from service.resource_manager.learning_resource_manager import (
     NetworkError,
     ParseError,
 )
+from utils.fetch_models import FetchResult, BatchFetchResult
 
 
 class TestLearningResourceManager(unittest.TestCase):
