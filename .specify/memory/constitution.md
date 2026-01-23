@@ -1,50 +1,81 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report:
+Version change: Template → 1.0.0
+Modified principles: N/A (initial creation)
+Added sections: Branch Naming Convention (Development Workflow)
+Removed sections: N/A
+Templates requiring updates:
+  ✅ plan-template.md - Branch naming convention referenced in Constitution Check
+  ✅ spec-template.md - Branch naming convention referenced in feature branch format
+  ✅ tasks-template.md - No changes needed (task organization unaffected)
+  ⚠ checklist-template.md - May need branch naming validation items (manual review recommended)
+Follow-up TODOs: None
+-->
+
+# RAG Playground Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Test-First Development (NON-NEGOTIABLE)
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+All features MUST follow Test-Driven Development (TDD) methodology: Tests written → User approved → Tests fail → Then implement. The Red-Green-Refactor cycle is strictly enforced. This ensures code quality, prevents regressions, and maintains confidence in the codebase.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### II. Modular Architecture
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+The codebase MUST maintain clear separation of concerns with service modules. Each service module (e.g., embedding, resource_manager) MUST be self-contained, independently testable, and have a clear, documented purpose. This enables maintainability, testability, and future extensibility.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### III. Configuration Management
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+All configuration MUST be centralized via environment variables and managed through `config.py`. Sensitive values (e.g., API keys) MUST NEVER be committed to version control. This ensures security, flexibility across environments, and ease of deployment.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### IV. Observability
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+Structured logging MUST be implemented throughout the application using the centralized logging utilities. All critical operations, errors, and state changes MUST be logged with appropriate levels. This enables debugging, monitoring, and operational visibility.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### V. Input Validation
+
+All API endpoints and public interfaces MUST validate input at boundaries. Validation MUST include type checking, length limits, format validation, and business rule enforcement. Invalid input MUST return clear, actionable error messages. This prevents security vulnerabilities and improves user experience.
+
+## Development Workflow
+
+### Branch Naming Convention
+
+All Git branches MUST follow the `feat|fix|chore` prefix convention:
+
+- `feat/` - New features or functionality
+- `fix/` - Bug fixes and corrections
+- `chore/` - Maintenance tasks, dependencies, tooling, documentation
+
+Branch names MUST be descriptive and follow the format: `<prefix>/<brief-description>` (e.g., `feat/add-user-authentication`, `fix/embedding-cache-issue`, `chore/update-dependencies`). This convention enables clear categorization, automated tooling integration, and improved project navigation.
+
+## Code Quality Standards
+
+### Type Hints
+
+All function signatures MUST include type hints. This improves code readability, enables static analysis, and helps prevent type-related bugs.
+
+### Documentation
+
+All public functions, classes, and modules MUST include comprehensive docstrings. Documentation MUST explain purpose, parameters, return values, and any exceptions raised.
+
+### Error Handling
+
+All operations that can fail MUST include appropriate error handling with meaningful error messages. Errors MUST be logged and returned to users in a clear, actionable format.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes all other development practices and guidelines. All pull requests and code reviews MUST verify compliance with these principles. Any violations or exceptions MUST be explicitly justified and documented.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+Amendments to this constitution require:
+
+1. Documentation of the proposed change and rationale
+2. Update to this file with version increment following semantic versioning:
+   - MAJOR: Backward incompatible governance/principle removals or redefinitions
+   - MINOR: New principle/section added or materially expanded guidance
+   - PATCH: Clarifications, wording, typo fixes, non-semantic refinements
+3. Propagation of changes to dependent templates and documentation
+4. Update of the Sync Impact Report at the top of this file
+
+All team members are responsible for understanding and adhering to these principles. When in doubt, prioritize clarity, testability, and maintainability.
+
+**Version**: 1.0.0 | **Ratified**: 2026-01-22 | **Last Amended**: 2026-01-22

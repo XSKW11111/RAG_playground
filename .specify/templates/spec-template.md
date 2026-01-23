@@ -1,9 +1,11 @@
 # Feature Specification: [FEATURE NAME]
 
-**Feature Branch**: `[###-feature-name]`  
+**Feature Branch**: `[feat|fix|chore]/[feature-name]`  
 **Created**: [DATE]  
 **Status**: Draft  
 **Input**: User description: "$ARGUMENTS"
+
+**Note**: Branch name MUST follow constitution convention: `feat/` for new features, `fix/` for bug fixes, `chore/` for maintenance tasks.
 
 ## User Scenarios & Testing *(mandatory)*
 
