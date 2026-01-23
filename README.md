@@ -7,6 +7,7 @@ A flexible Retrieval-Augmented Generation (RAG) system built with Python, Flask,
 - **Document Embedding**: Convert text documents into vector embeddings using OpenAI's embedding models
 - **Vector Search**: Fast similarity search using FAISS (Facebook AI Similarity Search)
 - **REST API**: Query the RAG system via a Flask-based HTTP API
+- **Hierarchical Documents**: CustomDocument class supports parent-chunk document structures
 - **Configurable**: Centralized configuration via environment variables
 - **Logging**: Comprehensive logging throughout the application
 - **Input Validation**: Robust validation for API requests
@@ -16,12 +17,16 @@ A flexible Retrieval-Augmented Generation (RAG) system built with Python, Flask,
 
 ```
 RAG_Playground/
+├── models/                  # Data models
+│   ├── __init__.py
+│   └── document.py          # CustomDocument class (hierarchical document structure)
 ├── service/
 │   ├── embedding/           # Embedding model implementations
 │   │   ├── __init__.py
 │   │   └── embedding.py     # OpenAI embedding model
 │   └── resource_manager/    # Resource management utilities
 │       ├── __init__.py
+│       ├── learning_resource_manager.py  # Learning resource manager with document chunking
 │       └── pokemon_resource_manager.py
 ├── utils/
 │   ├── __init__.py
@@ -139,6 +144,39 @@ response = requests.post(
 )
 
 print(response.json())
+```
+
+### Working with CustomDocument
+
+The `CustomDocument` class provides a hierarchical document structure where parent Documents contain chunk Documents:
+
+```python
+from service.resource_manager.learning_resource_manager import LearningResourceManager
+from models.document import CustomDocument
+
+# Initialize manager
+manager = LearningResourceManager()
+
+# Fetch articles and convert to Documents
+articles = manager.fetch_all(urls=url_list)
+documents = manager.to_documents(articles.items)
+
+# Each document represents one article with all its chunks
+document = documents[0]
+
+# Access document properties
+print(f"Document ID: {document.document_id}")
+print(f"Title: {document.metadata['title']}")
+print(f"Content length: {len(document.raw_content)}")
+
+# Access chunks (each chunk is also a CustomDocument)
+for chunk in document.chunks:
+    print(f"Chunk ID: {chunk.document_id}")
+    print(f"Parent ID: {chunk.parent_document_id}")
+    print(f"Chunk content: {chunk.raw_content[:100]}...")
+
+# Convert to LangChain Document for compatibility
+langchain_doc = document.to_langchain_document()
 ```
 
 **Response**:

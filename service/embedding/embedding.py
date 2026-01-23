@@ -2,7 +2,6 @@ from openai import OpenAI, OpenAIError
 import os
 from pathlib import Path
 from typing import List
-from utils.util import read_text_file
 import numpy as np
 from utils.logger import get_logger
 import config
@@ -56,12 +55,17 @@ class OpenAIEmbeddingModel(EmbeddingModel):
             try:
                 embedding = self.create_embeddings(chunk, config.EMBEDDING_DIMENSIONS)
                 embedding = np.array(embedding)
-                logger.debug(f"Embedding {i+1}/{len(chunks)} - shape: {embedding.shape}")
+                logger.debug(
+                    f"Embedding {i + 1}/{len(chunks)} - shape: {embedding.shape}"
+                )
                 embeddings = np.concatenate(
-                    (embeddings, embedding.reshape(1, config.EMBEDDING_DIMENSIONS)), axis=0
+                    (embeddings, embedding.reshape(1, config.EMBEDDING_DIMENSIONS)),
+                    axis=0,
                 )
             except Exception as e:
-                logger.error(f"Failed to generate embedding for chunk {i+1}: {str(e)}")
+                logger.error(
+                    f"Failed to generate embedding for chunk {i + 1}: {str(e)}"
+                )
                 raise OpenAIError(f"Failed to generate embedding: {str(e)}")
         return embeddings
 
