@@ -246,7 +246,7 @@ class LearningResourceManager:
 
         # Extract headings hierarchy
         headings = []
-        for heading in soup.find_all(["h1", "h2", "h3"]):
+        for heading in soup.find_all(["h1", "h2", "h3", "h4", "h5", "h6"]):
             text = heading.get_text(strip=True)
             if text:
                 headings.append(text)
@@ -346,10 +346,6 @@ class LearningResourceManager:
             FetchResult[Article] with data (content + metadata) or error details.
         """
         try:
-            # Rate limiting delay
-            time.sleep(self.request_delay)
-
-            logger.info(f"Fetching page: {url}")
             response = requests.get(url, timeout=self.timeout)
 
             # Store status_code before raise_for_status() in case exception doesn't have response
@@ -357,7 +353,6 @@ class LearningResourceManager:
             response.raise_for_status()
 
             article = self.parse_html(response.text, url)
-            logger.info(f"Successfully fetched and parsed: {url}")
 
             return FetchResult[Article](success=True, data=article)
 
@@ -444,10 +439,7 @@ class LearningResourceManager:
         """
         # Get URLs from sitemap if not provided
         if urls is None:
-            page_urls = self.fetch_sitemap()
-            urls = [page_url.url for page_url in page_urls]
-        else:
-            urls = list(urls)
+            raise ValueError("urls must be provided")
 
         total = len(urls)
         articles = []
@@ -455,7 +447,7 @@ class LearningResourceManager:
 
         logger.info(f"Starting batch fetch of {total} pages")
 
-        for idx, url in enumerate(urls, start=1):
+        for idx, url in enumerate(urls):
             # Check for rate limiting
             result = self.fetch_page(url)
 
@@ -466,9 +458,8 @@ class LearningResourceManager:
                 if result.error.error_type == "rate_limited":
                     logger.warning(f"Rate limited for {url}, applying backoff")
 
-                    wait_time = self.request_delay * (
-                        2 ** min(idx // 10, 3)
-                    )  # Exponential backoff
+                    wait_time = self.request_delay * (2 ** min(idx // 10, 3))
+                    # Exponential backoff
                     time.sleep(wait_time)
                     # Retry once
                     result = self.fetch_page(url)
@@ -538,14 +529,17 @@ class LearningResourceManager:
             for chunk in chunks:
                 documents.append(Document(page_content=chunk, metadata=metadata.copy()))
 
+        logger.info(f"Created {len(documents)} documents")
         return documents
 
 
 if __name__ == "__main__":
     manager = LearningResourceManager()
-    urls = manager.fetch_sitemap()
-    print(urls)
-    articles = manager.fetch_all(urls)
+    page_urls = manager.fetch_sitemap()
+    print(page_urls)
+    urls = [page_url.url for page_url in page_urls]
+    articles = manager.fetch_all(urls=urls[:10])
     print(articles)
+    articles = articles.items
     documents = manager.to_documents(articles)
     print(documents)
