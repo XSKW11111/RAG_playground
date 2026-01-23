@@ -17,8 +17,9 @@ from langchain_core.documents import Document
 
 from utils.logger import get_logger
 from utils.fetch_models import FetchError, FetchResult, BatchFetchResult
-from utils.util import determine_http_error_type
+from utils.request_util import get_http_error_type
 
+logger = get_logger(__name__)
 
 # ============================================================================
 # Data Classes
@@ -105,7 +106,6 @@ class LearningResourceManager:
         self.request_delay = request_delay
         self.timeout = timeout
         self.max_retries = max_retries
-        self.logger = get_logger(__name__)
 
     def _parse_sitemap_xml(self, xml_content: str) -> list[PageUrl]:
         """
@@ -183,33 +183,33 @@ class LearningResourceManager:
 
         for attempt in range(self.max_retries + 1):
             try:
-                self.logger.info(
+                logger.info(
                     f"Fetching sitemap from {self.sitemap_url} (attempt {attempt + 1})"
                 )
                 response = requests.get(self.sitemap_url, timeout=self.timeout)
                 response.raise_for_status()
 
                 urls = self._parse_sitemap_xml(response.text)
-                self.logger.info(f"Successfully parsed {len(urls)} URLs from sitemap")
+                logger.info(f"Successfully parsed {len(urls)} URLs from sitemap")
                 return urls
 
             except requests.exceptions.RequestException as e:
                 last_exception = e
                 if attempt < self.max_retries:
                     wait_time = delay * (2**attempt)  # Exponential backoff
-                    self.logger.warning(
+                    logger.warning(
                         f"Sitemap fetch failed (attempt {attempt + 1}/{self.max_retries + 1}): {e}. "
                         f"Retrying in {wait_time:.2f}s..."
                     )
                     time.sleep(wait_time)
                 else:
-                    self.logger.error(
+                    logger.error(
                         f"Failed to fetch sitemap after {self.max_retries + 1} attempts: {e}"
                     )
                     raise NetworkError(f"Failed to fetch sitemap: {e}") from e
             except ParseError as e:
                 # Don't retry on parse errors
-                self.logger.error(f"Failed to parse sitemap XML: {e}")
+                logger.error(f"Failed to parse sitemap XML: {e}")
                 raise
 
         # Should never reach here, but just in case
@@ -349,7 +349,7 @@ class LearningResourceManager:
             # Rate limiting delay
             time.sleep(self.request_delay)
 
-            self.logger.info(f"Fetching page: {url}")
+            logger.info(f"Fetching page: {url}")
             response = requests.get(url, timeout=self.timeout)
 
             # Store status_code before raise_for_status() in case exception doesn't have response
@@ -357,17 +357,15 @@ class LearningResourceManager:
             response.raise_for_status()
 
             article = self.parse_html(response.text, url)
-            self.logger.info(f"Successfully fetched and parsed: {url}")
+            logger.info(f"Successfully fetched and parsed: {url}")
 
             return FetchResult[Article](success=True, data=article)
 
         except requests.exceptions.HTTPError as e:
-            error_type, status_code = determine_http_error_type(
+            error_type, status_code = get_http_error_type(
                 e, fallback_status_code=status_code
             )
-            self.logger.warning(
-                f"HTTP error fetching {url}: {e} (status: {status_code})"
-            )
+            logger.warning(f"HTTP error fetching {url}: {e} (status: {status_code})")
             return FetchResult(
                 success=False,
                 error=FetchError(
@@ -379,7 +377,7 @@ class LearningResourceManager:
             )
 
         except requests.exceptions.Timeout as e:
-            self.logger.warning(f"Timeout fetching {url}: {e}")
+            logger.warning(f"Timeout fetching {url}: {e}")
             return FetchResult(
                 success=False,
                 error=FetchError(
@@ -391,7 +389,7 @@ class LearningResourceManager:
             )
 
         except requests.exceptions.RequestException as e:
-            self.logger.warning(f"Network error fetching {url}: {e}")
+            logger.warning(f"Network error fetching {url}: {e}")
             return FetchResult(
                 success=False,
                 error=FetchError(
@@ -403,7 +401,7 @@ class LearningResourceManager:
             )
 
         except ParseError as e:
-            self.logger.warning(f"Parse error for {url}: {e}")
+            logger.warning(f"Parse error for {url}: {e}")
             return FetchResult(
                 success=False,
                 error=FetchError(
@@ -415,7 +413,7 @@ class LearningResourceManager:
             )
 
         except Exception as e:
-            self.logger.error(f"Unexpected error fetching {url}: {e}")
+            logger.error(f"Unexpected error fetching {url}: {e}")
             return FetchResult(
                 success=False,
                 error=FetchError(
@@ -455,7 +453,7 @@ class LearningResourceManager:
         articles = []
         failures = []
 
-        self.logger.info(f"Starting batch fetch of {total} pages")
+        logger.info(f"Starting batch fetch of {total} pages")
 
         for idx, url in enumerate(urls, start=1):
             # Check for rate limiting
@@ -466,7 +464,8 @@ class LearningResourceManager:
             elif result.error:
                 # Handle rate limiting with backoff
                 if result.error.error_type == "rate_limited":
-                    self.logger.warning(f"Rate limited for {url}, applying backoff")
+                    logger.warning(f"Rate limited for {url}, applying backoff")
+
                     wait_time = self.request_delay * (
                         2 ** min(idx // 10, 3)
                     )  # Exponential backoff
@@ -487,7 +486,7 @@ class LearningResourceManager:
         success_count = len(articles)
         failure_count = len(failures)
 
-        self.logger.info(
+        logger.info(
             f"Batch fetch complete: {success_count} successful, {failure_count} failed out of {total} total"
         )
 
@@ -540,3 +539,13 @@ class LearningResourceManager:
                 documents.append(Document(page_content=chunk, metadata=metadata.copy()))
 
         return documents
+
+
+if __name__ == "__main__":
+    manager = LearningResourceManager()
+    urls = manager.fetch_sitemap()
+    print(urls)
+    articles = manager.fetch_all(urls)
+    print(articles)
+    documents = manager.to_documents(articles)
+    print(documents)
