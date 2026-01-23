@@ -1,14 +1,13 @@
 <!--
 Sync Impact Report:
-Version change: Template → 1.0.0
-Modified principles: N/A (initial creation)
-Added sections: Branch Naming Convention (Development Workflow)
+Version change: 1.0.0 → 1.0.1
+Modified principles: Branch Naming Convention (clarified no numbers allowed)
+Added sections: N/A
 Removed sections: N/A
 Templates requiring updates:
   ✅ plan-template.md - Branch naming convention referenced in Constitution Check
   ✅ spec-template.md - Branch naming convention referenced in feature branch format
   ✅ tasks-template.md - No changes needed (task organization unaffected)
-  ⚠ checklist-template.md - May need branch naming validation items (manual review recommended)
 Follow-up TODOs: None
 -->
 
@@ -46,7 +45,7 @@ All Git branches MUST follow the `feat|fix|chore` prefix convention:
 - `fix/` - Bug fixes and corrections
 - `chore/` - Maintenance tasks, dependencies, tooling, documentation
 
-Branch names MUST be descriptive and follow the format: `<prefix>/<brief-description>` (e.g., `feat/add-user-authentication`, `fix/embedding-cache-issue`, `chore/update-dependencies`). This convention enables clear categorization, automated tooling integration, and improved project navigation.
+Branch names MUST be descriptive and follow the format: `<prefix>/<brief-description>` (e.g., `feat/add-user-authentication`, `fix/embedding-cache-issue`, `chore/update-dependencies`). Branch names MUST NOT include numbers or numeric prefixes. This convention enables clear categorization, automated tooling integration, and improved project navigation.
 
 ## Code Quality Standards
 
@@ -78,4 +77,4 @@ Amendments to this constitution require:
 
 All team members are responsible for understanding and adhering to these principles. When in doubt, prioritize clarity, testability, and maintainability.
 
-**Version**: 1.0.0 | **Ratified**: 2026-01-22 | **Last Amended**: 2026-01-22
+**Version**: 1.0.1 | **Ratified**: 2026-01-22 | **Last Amended**: 2026-01-22
