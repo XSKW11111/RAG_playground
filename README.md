@@ -1,0 +1,283 @@
+# RAG Playground
+
+A flexible Retrieval-Augmented Generation (RAG) system built with Python, Flask, FAISS, and OpenAI embeddings. This project provides a complete pipeline for embedding documents, building vector indexes, and querying them via a REST API.
+
+## Features
+
+- **Document Embedding**: Convert text documents into vector embeddings using OpenAI's embedding models
+- **Vector Search**: Fast similarity search using FAISS (Facebook AI Similarity Search)
+- **REST API**: Query the RAG system via a Flask-based HTTP API
+- **Configurable**: Centralized configuration via environment variables
+- **Logging**: Comprehensive logging throughout the application
+- **Input Validation**: Robust validation for API requests
+- **Modular Design**: Clean separation of concerns with service modules
+
+## Architecture
+
+```
+RAG_Playground/
+├── service/
+│   ├── embedding/           # Embedding model implementations
+│   │   ├── __init__.py
+│   │   └── embedding.py     # OpenAI embedding model
+│   └── resource_manager/    # Resource management utilities
+│       ├── __init__.py
+│       └── pokemon_resource_manager.py
+├── utils/
+│   ├── __init__.py
+│   ├── logger.py            # Logging utilities
+│   └── util.py              # Helper functions
+├── docs/                    # Document storage
+├── embeddings/              # Cached embeddings (auto-generated)
+├── config.py                # Centralized configuration
+├── rag.py                   # RAG core functionality
+├── server.py                # Flask API server
+└── requirements.txt         # Python dependencies
+```
+
+## Prerequisites
+
+- Python 3.10 or higher
+- OpenAI API key
+
+## Installation
+
+1. **Clone the repository**:
+   ```bash
+   git clone <repository-url>
+   cd RAG_Playground
+   ```
+
+2. **Create a virtual environment**:
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+   ```
+
+3. **Install dependencies**:
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+4. **Set up environment variables**:
+
+   Create a `.env` file in the project root:
+   ```bash
+   # WARNING: Replace this with your own API key
+   # This is a sample - never commit real API keys to version control
+   OPENAI_API_KEY=your_api_key_here
+
+   # Optional configuration (defaults shown)
+   OPENAI_MODEL=text-embedding-3-small
+   EMBEDDING_DIMENSIONS=768
+   CHUNK_SIZE=800
+
+   # Flask configuration
+   FLASK_DEBUG=false
+   FLASK_HOST=127.0.0.1
+   FLASK_PORT=5000
+
+   # Query configuration
+   DEFAULT_TOP_K=5
+   MAX_TOP_K=20
+   MAX_QUERY_LENGTH=2000
+
+   # Logging
+   LOG_LEVEL=INFO
+   ```
+
+## Usage
+
+### Building the Index
+
+1. **Add documents** to the `docs/` directory (supports `.txt` and `.md` files)
+
+2. **Build the FAISS index**:
+   ```bash
+   python rag.py
+   ```
+
+   This will:
+   - Read documents from `docs/`
+   - Generate embeddings (cached in `embeddings/`)
+   - Build a FAISS index (`index.faiss`)
+
+### Starting the API Server
+
+```bash
+python server.py
+```
+
+The server will start on `http://127.0.0.1:5000` by default.
+
+### Querying via API
+
+**Endpoint**: `POST /query`
+
+**Request**:
+```json
+{
+  "query": "Your search query here",
+  "k": 5  // Optional: number of results (default: 5, max: 20)
+}
+```
+
+**Example with curl**:
+```bash
+curl -X POST http://127.0.0.1:5000/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is the main topic?", "k": 3}'
+```
+
+**Example with Python**:
+```python
+import requests
+
+response = requests.post(
+    "http://127.0.0.1:5000/query",
+    json={"query": "What is the main topic?", "k": 3}
+)
+
+print(response.json())
+```
+
+**Response**:
+```json
+{
+  "response": [
+    {
+      "distance": 0.234,
+      "index": 42
+    },
+    {
+      "distance": 0.312,
+      "index": 17
+    },
+    {
+      "distance": 0.398,
+      "index": 8
+    }
+  ]
+}
+```
+
+## Configuration
+
+All configuration is managed in `config.py` and can be overridden with environment variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `OPENAI_API_KEY` | *required* | Your OpenAI API key |
+| `OPENAI_MODEL` | `text-embedding-3-small` | OpenAI embedding model |
+| `EMBEDDING_DIMENSIONS` | `768` | Embedding vector dimensions |
+| `CHUNK_SIZE` | `800` | Text chunk size for processing |
+| `FLASK_DEBUG` | `false` | Enable Flask debug mode |
+| `FLASK_HOST` | `127.0.0.1` | Flask server host |
+| `FLASK_PORT` | `5000` | Flask server port |
+| `DEFAULT_TOP_K` | `5` | Default number of search results |
+| `MAX_TOP_K` | `20` | Maximum allowed search results |
+| `MAX_QUERY_LENGTH` | `2000` | Maximum query string length |
+| `LOG_LEVEL` | `INFO` | Logging level |
+
+### Validate Configuration
+
+```bash
+python config.py
+```
+
+This will validate your configuration and print a summary.
+
+## Development
+
+### Project Structure
+
+- **`service/embedding/embedding.py`**: Handles document embedding using OpenAI's API
+- **`rag.py`**: Core RAG functionality (indexing, querying)
+- **`server.py`**: Flask API server with request validation
+- **`config.py`**: Centralized configuration management
+- **`utils/logger.py`**: Logging utilities
+- **`utils/util.py`**: Helper functions
+
+### Running Tests
+
+```bash
+# Run all tests
+python -m pytest
+
+# Run with coverage
+python -m pytest --cov=. --cov-report=html
+
+# Run specific test file
+python -m pytest tests/test_embedding.py
+```
+
+### Code Quality
+
+The codebase follows these best practices:
+- Type hints for function signatures
+- Comprehensive docstrings
+- Input validation at API boundaries
+- Centralized configuration
+- Structured logging
+- Error handling with meaningful messages
+
+## Security Considerations
+
+1. **API Key Management**: Never commit API keys to version control. Use environment variables or secure secret management.
+
+2. **Production Deployment**:
+   - Set `FLASK_DEBUG=false` in production
+   - Use a production WSGI server (e.g., Gunicorn, uWSGI)
+   - Implement rate limiting
+   - Add authentication/authorization
+
+3. **Input Validation**: The API includes validation for query length, type, and format.
+
+## Troubleshooting
+
+### Common Issues
+
+**Import Errors**:
+- Ensure all `__init__.py` files are present in package directories
+- Verify virtual environment is activated
+
+**API Key Errors**:
+- Check `.env` file contains valid `OPENAI_API_KEY`
+- Run `python config.py` to validate configuration
+
+**FAISS Index Not Found**:
+- Run `python rag.py` to build the index first
+- Check that `index.faiss` exists in project root
+
+**Empty Results**:
+- Verify documents exist in `docs/` directory
+- Rebuild index with `python rag.py`
+- Check embedding dimensions match between indexing and querying
+
+## Performance Optimization
+
+- **Embeddings Caching**: Embeddings are cached in `embeddings/` to avoid regenerating
+- **FAISS Index Type**: Uses HNSW (Hierarchical Navigable Small World) for fast approximate search
+- **Chunk Size**: Adjust `CHUNK_SIZE` based on your document characteristics
+
+## License
+
+[Add your license here]
+
+## Contributing
+
+[Add contribution guidelines here]
+
+## Support
+
+For issues and questions:
+1. Check the Troubleshooting section
+2. Review configuration with `python config.py`
+3. Check logs for detailed error messages
+4. Open an issue on GitHub
+
+## Acknowledgments
+
+- [OpenAI](https://openai.com/) for embedding models
+- [FAISS](https://github.com/facebookresearch/faiss) for vector similarity search
+- [Flask](https://flask.palletsprojects.com/) for the web framework
