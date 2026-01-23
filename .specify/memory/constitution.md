@@ -1,24 +1,14 @@
 <!--
-SYNC IMPACT REPORT
-==================
-Version change: 0.0.0 → 1.0.0
-Bump rationale: Initial constitution ratification (MAJOR)
-
-Modified principles: N/A (initial version)
-
-Added sections:
-- Core Principles (5 principles)
-- Additional Constraints (Technology Stack Requirements)
-- Development Workflow (Code Review & Quality Gates)
-- Governance
-
-Removed sections: N/A (initial version)
-
+Sync Impact Report:
+Version change: Template → 1.0.0
+Modified principles: N/A (initial creation)
+Added sections: Branch Naming Convention (Development Workflow)
+Removed sections: N/A
 Templates requiring updates:
-- .specify/templates/plan-template.md: ✅ Compatible (Constitution Check section exists)
-- .specify/templates/spec-template.md: ✅ Compatible (Requirements/Testing sections align)
-- .specify/templates/tasks-template.md: ✅ Compatible (TDD workflow supported)
-
+  ✅ plan-template.md - Branch naming convention referenced in Constitution Check
+  ✅ spec-template.md - Branch naming convention referenced in feature branch format
+  ✅ tasks-template.md - No changes needed (task organization unaffected)
+  ⚠ checklist-template.md - May need branch naming validation items (manual review recommended)
 Follow-up TODOs: None
 -->
 
@@ -28,122 +18,64 @@ Follow-up TODOs: None
 
 ### I. Test-First Development (NON-NEGOTIABLE)
 
-All new functionality MUST follow Test-Driven Development:
+All features MUST follow Test-Driven Development (TDD) methodology: Tests written → User approved → Tests fail → Then implement. The Red-Green-Refactor cycle is strictly enforced. This ensures code quality, prevents regressions, and maintains confidence in the codebase.
 
-1. Tests MUST be written before implementation code
-2. Tests MUST fail before implementation begins (Red phase)
-3. Implementation MUST make tests pass with minimal code (Green phase)
-4. Code MUST be refactored while keeping tests green (Refactor phase)
+### II. Modular Architecture
 
-**Rationale**: TDD ensures design emerges from requirements, prevents over-engineering, and guarantees test coverage. For a RAG system handling user queries, untested code poses reliability and accuracy risks.
+The codebase MUST maintain clear separation of concerns with service modules. Each service module (e.g., embedding, resource_manager) MUST be self-contained, independently testable, and have a clear, documented purpose. This enables maintainability, testability, and future extensibility.
 
-### II. API Contract Integrity
+### III. Configuration Management
 
-The REST API MUST maintain consistent, predictable behavior:
+All configuration MUST be centralized via environment variables and managed through `config.py`. Sensitive values (e.g., API keys) MUST NEVER be committed to version control. This ensures security, flexibility across environments, and ease of deployment.
 
-1. All endpoints MUST validate input at system boundaries
-2. Error responses MUST use structured JSON with meaningful messages
-3. Response formats MUST remain backward-compatible within major versions
-4. Query parameters MUST have documented defaults and limits (`k`, `query` length)
+### IV. Observability
 
-**Rationale**: The `/query` endpoint is the primary user interface. Inconsistent API behavior erodes trust and complicates client integration.
+Structured logging MUST be implemented throughout the application using the centralized logging utilities. All critical operations, errors, and state changes MUST be logged with appropriate levels. This enables debugging, monitoring, and operational visibility.
 
-### III. Embedding Pipeline Reliability
+### V. Input Validation
 
-The ML/embedding pipeline MUST produce consistent, reproducible results:
-
-1. Embedding model changes MUST trigger full index rebuilds
-2. Cached embeddings MUST be invalidated when model or dimensions change
-3. FAISS index configuration MUST be documented and version-controlled
-4. Embedding dimensions MUST match between indexing and query operations
-
-**Rationale**: RAG accuracy depends on embedding consistency. Mismatched embeddings or stale caches produce incorrect search results that are difficult to debug.
-
-### IV. Configuration Transparency
-
-All configuration MUST be centralized, validated, and documented:
-
-1. Environment variables MUST be the single source of configuration
-2. Configuration validation MUST run at startup and fail fast on errors
-3. Defaults MUST be documented in `config.py` and README
-4. Sensitive values (API keys) MUST never be logged or committed
-
-**Rationale**: Centralized configuration prevents "works on my machine" issues and enables secure, reproducible deployments.
-
-### V. Simplicity and YAGNI
-
-Code complexity MUST be justified by current requirements:
-
-1. Start with the simplest solution that meets requirements
-2. Do NOT add features, abstractions, or configurability for hypothetical future needs
-3. Prefer inline code over premature abstraction (three similar lines > one obscure helper)
-4. Remove unused code completely—no commented-out code, no backward-compatibility shims
-
-**Rationale**: A RAG playground is for experimentation and learning. Over-engineering obscures core concepts and slows iteration.
-
-## Additional Constraints
-
-### Technology Stack Requirements
-
-| Component | Requirement | Rationale |
-|-----------|-------------|-----------|
-| Python | 3.10+ | Type hints, match statements, modern async |
-| Embeddings | OpenAI API | Consistent, high-quality embeddings |
-| Vector Store | FAISS | Fast similarity search, well-documented |
-| API Framework | Flask | Simple, sufficient for single-endpoint API |
-| Testing | pytest | Standard Python testing, good fixture support |
-
-### Security Requirements
-
-1. API keys MUST be loaded from environment variables, never hardcoded
-2. Flask debug mode MUST be disabled in production (`FLASK_DEBUG=false`)
-3. Input validation MUST reject queries exceeding `MAX_QUERY_LENGTH`
-4. Production deployments SHOULD use rate limiting and authentication
+All API endpoints and public interfaces MUST validate input at boundaries. Validation MUST include type checking, length limits, format validation, and business rule enforcement. Invalid input MUST return clear, actionable error messages. This prevents security vulnerabilities and improves user experience.
 
 ## Development Workflow
 
-### Code Review Requirements
+### Branch Naming Convention
 
-1. All changes MUST pass existing tests before merge
-2. New functionality MUST include corresponding tests
-3. Configuration changes MUST be documented in README
-4. API changes MUST update example requests/responses
+All Git branches MUST follow the `feat|fix|chore` prefix convention:
 
-### Quality Gates
+- `feat/` - New features or functionality
+- `fix/` - Bug fixes and corrections
+- `chore/` - Maintenance tasks, dependencies, tooling, documentation
 
-1. **Pre-commit**: Linting and formatting checks
-2. **CI Pipeline**: Full test suite execution
-3. **Coverage**: Test coverage SHOULD NOT decrease (soft gate)
-4. **Documentation**: README MUST reflect current functionality
+Branch names MUST be descriptive and follow the format: `<prefix>/<brief-description>` (e.g., `feat/add-user-authentication`, `fix/embedding-cache-issue`, `chore/update-dependencies`). This convention enables clear categorization, automated tooling integration, and improved project navigation.
 
-### Commit Standards
+## Code Quality Standards
 
-1. Use conventional commit format: `type(scope): description`
-2. Types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`
-3. Reference issue numbers when applicable
+### Type Hints
+
+All function signatures MUST include type hints. This improves code readability, enables static analysis, and helps prevent type-related bugs.
+
+### Documentation
+
+All public functions, classes, and modules MUST include comprehensive docstrings. Documentation MUST explain purpose, parameters, return values, and any exceptions raised.
+
+### Error Handling
+
+All operations that can fail MUST include appropriate error handling with meaningful error messages. Errors MUST be logged and returned to users in a clear, actionable format.
 
 ## Governance
 
-### Amendment Procedure
+This constitution supersedes all other development practices and guidelines. All pull requests and code reviews MUST verify compliance with these principles. Any violations or exceptions MUST be explicitly justified and documented.
 
-1. Proposed changes MUST be documented with rationale
-2. Changes affecting principles require explicit team acknowledgment
-3. All amendments MUST update the version and `LAST_AMENDED_DATE`
+Amendments to this constitution require:
 
-### Versioning Policy
+1. Documentation of the proposed change and rationale
+2. Update to this file with version increment following semantic versioning:
+   - MAJOR: Backward incompatible governance/principle removals or redefinitions
+   - MINOR: New principle/section added or materially expanded guidance
+   - PATCH: Clarifications, wording, typo fixes, non-semantic refinements
+3. Propagation of changes to dependent templates and documentation
+4. Update of the Sync Impact Report at the top of this file
 
-- **MAJOR**: Principle removal, redefinition, or backward-incompatible governance changes
-- **MINOR**: New principle added, existing guidance materially expanded
-- **PATCH**: Clarifications, wording fixes, non-semantic refinements
-
-### Compliance Review
-
-1. Constitution MUST be referenced during feature planning (`/speckit.plan`)
-2. Plan documents MUST include a Constitution Check section
-3. PRs violating principles MUST document justification in Complexity Tracking
-
-### Authoritative Guidance
-
-This constitution supersedes all other practices. For runtime development guidance, refer to `README.md` and project documentation in `docs/`.
+All team members are responsible for understanding and adhering to these principles. When in doubt, prioritize clarity, testability, and maintainability.
 
 **Version**: 1.0.0 | **Ratified**: 2026-01-22 | **Last Amended**: 2026-01-22

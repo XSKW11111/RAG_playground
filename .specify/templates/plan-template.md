@@ -1,7 +1,9 @@
 # Implementation Plan: [FEATURE]
 
-**Branch**: `[###-feature-name]` | **Date**: [DATE] | **Spec**: [link]
+**Branch**: `[feat|fix|chore]/[feature-name]` | **Date**: [DATE] | **Spec**: [link]
 **Input**: Feature specification from `/specs/[###-feature-name]/spec.md`
+
+**Note**: Branch name MUST follow constitution convention: `feat/` for new features, `fix/` for bug fixes, `chore/` for maintenance tasks.
 
 **Note**: This template is filled in by the `/speckit.plan` command. See `.specify/templates/commands/plan.md` for the execution workflow.
 
@@ -32,6 +34,8 @@
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
 [Gates determined based on constitution file]
+
+**Branch Naming**: Verify branch follows `feat|fix|chore` convention per constitution.
 
 ## Project Structure
 
