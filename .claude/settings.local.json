@@ -9,7 +9,16 @@
       "Bash(pip install:*)",
       "Bash(.specify/scripts/bash/check-prerequisites.sh:*)",
       "Bash(git add:*)",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "Bash(git checkout:*)",
+      "Skill(speckit.specify)",
+      "Bash(git fetch:*)",
+      "Bash(ls:*)",
+      "WebFetch(domain:effecthouse.tiktok.com)",
+      "Bash(git branch:*)",
+      "Bash(.specify/scripts/bash/create-new-feature.sh:*)",
+      "Bash(.specify/scripts/bash/setup-plan.sh:*)",
+      "Bash(.specify/scripts/bash/update-agent-context.sh:*)"
     ]
   }
 }

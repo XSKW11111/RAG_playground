@@ -1,0 +1,539 @@
+"""
+Learning Resource Manager
+
+Fetches and parses Effect House documentation for RAG indexing.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable
+import time
+import xml.etree.ElementTree as ET
+
+import requests
+from bs4 import BeautifulSoup
+from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_core.documents import Document
+
+from utils.logger import get_logger
+from utils.fetch_models import FetchError, FetchResult, BatchFetchResult
+
+
+# ============================================================================
+# Data Classes
+# ============================================================================
+
+
+@dataclass
+class PageUrl:
+    """Represents a single URL entry from the sitemap."""
+
+    url: str
+    path: str
+    changefreq: str = "weekly"
+    priority: float = 0.5
+
+
+@dataclass
+class ArticleMetadata:
+    """Represents metadata extracted from HTML."""
+
+    title: str  # From <title> or <h1>
+    description: str  # From <meta name="description">
+    headings: list[str]  # Section headings (h1, h2, h3)
+
+
+@dataclass
+class Article:
+    """Represents extracted content from a documentation page."""
+
+    url: str
+    metadata: ArticleMetadata
+    content: str  # Clean text (HTML tags removed)
+    fetched_at: datetime
+
+
+# ============================================================================
+# Exceptions
+# ============================================================================
+
+
+class LearningResourceError(Exception):
+    """Base exception for learning resource manager errors."""
+
+    pass
+
+
+class NetworkError(LearningResourceError):
+    """Raised when a network operation fails."""
+
+    pass
+
+
+class ParseError(LearningResourceError):
+    """Raised when HTML or XML parsing fails."""
+
+    pass
+
+
+# ============================================================================
+# Learning Resource Manager
+# ============================================================================
+
+
+class LearningResourceManager:
+    """Fetches and parses Effect House documentation for RAG indexing."""
+
+    def __init__(
+        self,
+        sitemap_url: str = "https://effecthouse.tiktok.com/learn/sitemap.xml",
+        request_delay: float = 0.5,
+        timeout: int = 30,
+        max_retries: int = 3,
+    ):
+        """
+        Initialize the resource manager with configuration.
+
+        Args:
+            sitemap_url: URL of the sitemap to fetch.
+            request_delay: Seconds to wait between requests.
+            timeout: Request timeout in seconds.
+            max_retries: Maximum retry attempts for failed requests.
+        """
+        self.sitemap_url = sitemap_url
+        self.request_delay = request_delay
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.logger = get_logger(__name__)
+
+    def _parse_sitemap_xml(self, xml_content: str) -> list[PageUrl]:
+        """
+        Parse sitemap XML and extract PageUrl objects.
+
+        Args:
+            xml_content: Raw XML string from sitemap.
+
+        Returns:
+            List of PageUrl objects.
+
+        Raises:
+            ParseError: If XML is malformed or cannot be parsed.
+        """
+        try:
+            root = ET.fromstring(xml_content)
+            # Handle namespace
+            namespace = {"ns": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+            urls = []
+
+            for url_elem in root.findall(".//ns:url", namespace):
+                loc_elem = url_elem.find("ns:loc", namespace)
+                if loc_elem is None:
+                    continue
+
+                url = loc_elem.text
+                if not url or not url.startswith("http"):
+                    continue
+
+                # Extract path from URL
+                from urllib.parse import urlparse
+
+                parsed = urlparse(url)
+                path = parsed.path
+
+                # Extract optional fields
+                changefreq_elem = url_elem.find("ns:changefreq", namespace)
+                priority_elem = url_elem.find("ns:priority", namespace)
+
+                changefreq = (
+                    changefreq_elem.text if changefreq_elem is not None else "weekly"
+                )
+                priority = (
+                    float(priority_elem.text) if priority_elem is not None else 0.5
+                )
+
+                urls.append(
+                    PageUrl(
+                        url=url, path=path, changefreq=changefreq, priority=priority
+                    )
+                )
+
+            return urls
+        except ET.ParseError as e:
+            raise ParseError(f"Failed to parse sitemap XML: {e}") from e
+        except Exception as e:
+            raise ParseError(f"Unexpected error parsing sitemap: {e}") from e
+
+    def fetch_sitemap(self) -> list[PageUrl]:
+        """
+        Fetch and parse the sitemap to get all page URLs.
+
+        Returns:
+            List of PageUrl objects for all documentation pages.
+
+        Raises:
+            NetworkError: If sitemap cannot be fetched.
+            ParseError: If sitemap XML is malformed.
+        """
+        last_exception = None
+        delay = self.request_delay
+
+        for attempt in range(self.max_retries + 1):
+            try:
+                self.logger.info(
+                    f"Fetching sitemap from {self.sitemap_url} (attempt {attempt + 1})"
+                )
+                response = requests.get(self.sitemap_url, timeout=self.timeout)
+                response.raise_for_status()
+
+                urls = self._parse_sitemap_xml(response.text)
+                self.logger.info(f"Successfully parsed {len(urls)} URLs from sitemap")
+                return urls
+
+            except requests.exceptions.RequestException as e:
+                last_exception = e
+                if attempt < self.max_retries:
+                    wait_time = delay * (2**attempt)  # Exponential backoff
+                    self.logger.warning(
+                        f"Sitemap fetch failed (attempt {attempt + 1}/{self.max_retries + 1}): {e}. "
+                        f"Retrying in {wait_time:.2f}s..."
+                    )
+                    time.sleep(wait_time)
+                else:
+                    self.logger.error(
+                        f"Failed to fetch sitemap after {self.max_retries + 1} attempts: {e}"
+                    )
+                    raise NetworkError(f"Failed to fetch sitemap: {e}") from e
+            except ParseError as e:
+                # Don't retry on parse errors
+                self.logger.error(f"Failed to parse sitemap XML: {e}")
+                raise
+
+        # Should never reach here, but just in case
+        if last_exception:
+            raise NetworkError(
+                f"Failed to fetch sitemap: {last_exception}"
+            ) from last_exception
+
+    def _extract_metadata(self, soup: BeautifulSoup) -> ArticleMetadata:
+        """
+        Extract metadata from HTML using BeautifulSoup.
+
+        Args:
+            soup: BeautifulSoup parsed HTML object.
+
+        Returns:
+            ArticleMetadata with title, description, and headings.
+        """
+        # Extract title (priority: h1 > title tag)
+        title = ""
+        h1 = soup.find("h1")
+        if h1:
+            title = h1.get_text(strip=True)
+        else:
+            title_tag = soup.find("title")
+            if title_tag:
+                title = title_tag.get_text(strip=True)
+
+        # Extract description
+        description = ""
+        meta_desc = soup.find("meta", {"name": "description"})
+        if meta_desc and meta_desc.get("content"):
+            description = meta_desc["content"].strip()
+
+        # Extract headings hierarchy
+        headings = []
+        for heading in soup.find_all(["h1", "h2", "h3"]):
+            text = heading.get_text(strip=True)
+            if text:
+                headings.append(text)
+
+        return ArticleMetadata(
+            title=title or "Untitled", description=description, headings=headings
+        )
+
+    def _extract_content(self, soup: BeautifulSoup) -> str:
+        """
+        Find main content and remove unwanted elements.
+
+        Args:
+            soup: BeautifulSoup parsed HTML object.
+
+        Returns:
+            Clean text content with HTML removed.
+
+        Raises:
+            ParseError: If no extractable content is found.
+        """
+        # Find main content container (priority order)
+        content = None
+        if soup.find("article"):
+            content = soup.find("article")
+        elif soup.find("main"):
+            content = soup.find("main")
+        elif soup.find("div", class_="theme-doc-markdown"):
+            content = soup.find("div", class_="theme-doc-markdown")
+        else:
+            # Fallback: find div with 'content' in class
+            content = soup.find("div", class_=lambda x: x and "content" in x.lower())
+
+        if not content:
+            raise ParseError("No extractable content found in HTML")
+
+        # Remove unwanted elements
+        for tag in content.find_all(
+            ["nav", "header", "footer", "aside", "script", "style", "noscript"]
+        ):
+            tag.decompose()
+
+        # Remove sidebar and TOC elements
+        for tag in content.find_all(
+            ["div"],
+            class_=lambda x: x
+            and any(
+                keyword in x.lower()
+                for keyword in ["sidebar", "toc", "table-of-contents", "breadcrumb"]
+            ),
+        ):
+            tag.decompose()
+
+        # Extract clean text
+        clean_text = content.get_text(separator="\n", strip=True)
+
+        if not clean_text or len(clean_text.strip()) < 10:
+            raise ParseError("Extracted content is empty or too short")
+
+        return clean_text
+
+    def parse_html(self, html: str, url: str) -> Article:
+        """
+        Parse HTML to extract content and metadata using BeautifulSoup.
+
+        Args:
+            html: Raw HTML string.
+            url: Source URL (for metadata).
+
+        Returns:
+            Article with extracted content and metadata.
+
+        Raises:
+            ParseError: If content cannot be extracted.
+        """
+        try:
+            soup = BeautifulSoup(html, "lxml")
+            metadata = self._extract_metadata(soup)
+            content = self._extract_content(soup)
+
+            return Article(
+                url=url, metadata=metadata, content=content, fetched_at=datetime.now()
+            )
+        except ParseError:
+            raise
+        except Exception as e:
+            raise ParseError(f"Failed to parse HTML: {e}") from e
+
+    def fetch_page(self, url: str) -> FetchResult[Article]:
+        """
+        Fetch a single page and extract article content and metadata.
+
+        Args:
+            url: Full URL of the page to fetch.
+
+        Returns:
+            FetchResult[Article] with data (content + metadata) or error details.
+        """
+        try:
+            # Rate limiting delay
+            time.sleep(self.request_delay)
+
+            self.logger.info(f"Fetching page: {url}")
+            response = requests.get(url, timeout=self.timeout)
+            response.raise_for_status()
+
+            article = self.parse_html(response.text, url)
+            self.logger.info(f"Successfully fetched and parsed: {url}")
+
+            return FetchResult[Article](success=True, data=article)
+
+        except requests.exceptions.HTTPError as e:
+            status_code = e.response.status_code if hasattr(e, "response") else None
+            if status_code == 404:
+                error_type = "not_found"
+            elif status_code == 429:
+                error_type = "rate_limited"
+            else:
+                error_type = "network"
+            self.logger.warning(
+                f"HTTP error fetching {url}: {e} (status: {status_code})"
+            )
+            return FetchResult(
+                success=False,
+                error=FetchError(
+                    url=url,
+                    error_type=error_type,
+                    message=f"HTTP {status_code}: {e}" if status_code else str(e),
+                    status_code=status_code,
+                ),
+            )
+
+        except requests.exceptions.Timeout as e:
+            self.logger.warning(f"Timeout fetching {url}: {e}")
+            return FetchResult(
+                success=False,
+                error=FetchError(
+                    url=url,
+                    error_type="network",
+                    message=f"Request timeout: {e}",
+                    status_code=None,
+                ),
+            )
+
+        except requests.exceptions.RequestException as e:
+            self.logger.warning(f"Network error fetching {url}: {e}")
+            return FetchResult(
+                success=False,
+                error=FetchError(
+                    url=url,
+                    error_type="network",
+                    message=f"Network error: {e}",
+                    status_code=None,
+                ),
+            )
+
+        except ParseError as e:
+            self.logger.warning(f"Parse error for {url}: {e}")
+            return FetchResult(
+                success=False,
+                error=FetchError(
+                    url=url,
+                    error_type="parse_error",
+                    message=f"Failed to parse HTML: {e}",
+                    status_code=None,
+                ),
+            )
+
+        except Exception as e:
+            self.logger.error(f"Unexpected error fetching {url}: {e}")
+            return FetchResult(
+                success=False,
+                error=FetchError(
+                    url=url,
+                    error_type="network",
+                    message=f"Unexpected error: {e}",
+                    status_code=None,
+                ),
+            )
+
+    def fetch_all(
+        self,
+        urls: list[str] | None = None,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> BatchFetchResult[Article]:
+        """
+        Fetch all pages from sitemap (or provided URL list).
+
+        Args:
+            urls: Optional list of URLs. If None, fetches sitemap first.
+            progress_callback: Optional callback(current, total) for progress.
+
+        Returns:
+            BatchFetchResult with all articles and any failures.
+
+        Raises:
+            NetworkError: Only if sitemap fetch fails and urls not provided.
+        """
+        # Get URLs from sitemap if not provided
+        if urls is None:
+            page_urls = self.fetch_sitemap()
+            urls = [page_url.url for page_url in page_urls]
+        else:
+            urls = list(urls)
+
+        total = len(urls)
+        articles = []
+        failures = []
+
+        self.logger.info(f"Starting batch fetch of {total} pages")
+
+        for idx, url in enumerate(urls, start=1):
+            # Check for rate limiting
+            result = self.fetch_page(url)
+
+            if result.success and result.data:
+                articles.append(result.data)
+            elif result.error:
+                # Handle rate limiting with backoff
+                if result.error.error_type == "rate_limited":
+                    self.logger.warning(f"Rate limited for {url}, applying backoff")
+                    wait_time = self.request_delay * (
+                        2 ** min(idx // 10, 3)
+                    )  # Exponential backoff
+                    time.sleep(wait_time)
+                    # Retry once
+                    result = self.fetch_page(url)
+                    if result.success and result.data:
+                        articles.append(result.data)
+                    else:
+                        failures.append(result.error)
+                else:
+                    failures.append(result.error)
+
+            # Call progress callback
+            if progress_callback:
+                progress_callback(idx, total)
+
+        success_count = len(articles)
+        failure_count = len(failures)
+
+        self.logger.info(
+            f"Batch fetch complete: {success_count} successful, {failure_count} failed out of {total} total"
+        )
+
+        return BatchFetchResult[Article](
+            items=articles,
+            failures=failures,
+            total=total,
+            success_count=success_count,
+            failure_count=failure_count,
+        )
+
+    def to_documents(
+        self, articles: list[Article], chunk_size: int = 800, chunk_overlap: int = 100
+    ) -> list[Document]:
+        """
+        Convert articles to LangChain Documents with text splitting.
+
+        Args:
+            articles: List of Article objects with clean text content.
+            chunk_size: Maximum characters per chunk.
+            chunk_overlap: Overlap between chunks.
+
+        Returns:
+            List of LangChain Document objects ready for embedding.
+            Each document includes metadata: source, title, description, headings, fetched_at.
+        """
+        splitter = RecursiveCharacterTextSplitter(
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+            separators=["\n\n", "\n", ". ", " ", ""],
+        )
+
+        documents = []
+
+        for article in articles:
+            # Create base metadata
+            metadata = {
+                "source": article.url,
+                "title": article.metadata.title,
+                "description": article.metadata.description,
+                "headings": article.metadata.headings,
+                "fetched_at": article.fetched_at.isoformat(),
+            }
+
+            # Split content into chunks
+            chunks = splitter.split_text(article.content)
+
+            # Create a Document for each chunk
+            for chunk in chunks:
+                documents.append(Document(page_content=chunk, metadata=metadata.copy()))
+
+        return documents
