@@ -1,13 +1,13 @@
 <!--
 Sync Impact Report:
-Version change: 1.0.0 → 1.0.1
-Modified principles: Branch Naming Convention (clarified no numbers allowed)
-Added sections: N/A
+Version change: 1.0.3 → 1.1.0
+Modified principles: N/A
+Added sections: Planning Requirements (code snippets requirement)
 Removed sections: N/A
 Templates requiring updates:
-  ✅ plan-template.md - Branch naming convention referenced in Constitution Check
-  ✅ spec-template.md - Branch naming convention referenced in feature branch format
-  ✅ tasks-template.md - No changes needed (task organization unaffected)
+  ✅ plan-template.md - Added code snippet requirement note
+  ✅ spec-template.md - No changes needed
+  ✅ tasks-template.md - No changes needed
 Follow-up TODOs: None
 -->
 
@@ -39,13 +39,28 @@ All API endpoints and public interfaces MUST validate input at boundaries. Valid
 
 ### Branch Naming Convention
 
-All Git branches MUST follow the `feat|fix|chore` prefix convention:
+All Git branches MUST strictly follow one of the following prefix patterns:
 
-- `feat/` - New features or functionality
-- `fix/` - Bug fixes and corrections
-- `chore/` - Maintenance tasks, dependencies, tooling, documentation
+- `feat/*` - For new features or functionality
+- `fix/*` - For bug fixes and corrections
+- `chore/*` - For maintenance tasks, dependencies, tooling, documentation
 
-Branch names MUST be descriptive and follow the format: `<prefix>/<brief-description>` (e.g., `feat/add-user-authentication`, `fix/embedding-cache-issue`, `chore/update-dependencies`). Branch names MUST NOT include numbers or numeric prefixes. This convention enables clear categorization, automated tooling integration, and improved project navigation.
+Branch names MUST be descriptive and follow the format: `<prefix>/<brief-description>` (e.g., `feat/add-user-authentication`, `fix/embedding-cache-issue`, `chore/update-dependencies`). Branch names MUST NOT include numbers or numeric prefixes at the start of the description.
+
+**Exception**: If the user explicitly requests to "stay in current branch" when specifying a feature, the existing branch may be used regardless of its name, provided the user acknowledges the deviation.
+
+This convention enables clear categorization, automated tooling integration, and improved project navigation.
+
+### Planning Requirements
+
+All implementation plans MUST include code snippets that illustrate key implementation patterns, data structures, or algorithm approaches. Code snippets MUST be:
+
+- Concrete and executable (not pseudocode unless pseudocode is explicitly justified)
+- Placed in relevant sections of the plan (e.g., Technical Context, Design sections, or dedicated "Implementation Patterns" section)
+- Annotated with brief explanations of their purpose and relationship to requirements
+- Representative of the actual implementation approach, not placeholder examples
+
+This requirement ensures that plans provide actionable technical guidance and reduce ambiguity during implementation. Code snippets help validate design decisions early and enable more accurate effort estimation.
 
 ## Code Quality Standards
 
@@ -77,4 +92,4 @@ Amendments to this constitution require:
 
 All team members are responsible for understanding and adhering to these principles. When in doubt, prioritize clarity, testability, and maintainability.
 
-**Version**: 1.0.1 | **Ratified**: 2026-01-22 | **Last Amended**: 2026-01-22
+**Version**: 1.1.0 | **Ratified**: 2026-01-22 | **Last Amended**: 2026-01-23

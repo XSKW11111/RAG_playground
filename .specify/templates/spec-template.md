@@ -5,7 +5,7 @@
 **Status**: Draft  
 **Input**: User description: "$ARGUMENTS"
 
-**Note**: Branch name MUST follow constitution convention: `feat/` for new features, `fix/` for bug fixes, `chore/` for maintenance tasks. Branch names MUST NOT include numbers or numeric prefixes (e.g., use `feat/document-chunk-structure` not `feat/005-document-chunk-structure`).
+**Note**: Branch name MUST follow constitution convention: `feat/` for new features, `fix/` for bug fixes, `chore/` for maintenance tasks. Branch names MUST NOT include numbers or numeric prefixes (e.g., use `feat/document-chunk-structure` not `feat/005-document-chunk-structure`), unless user explicitly requests to "stay in current branch".
 
 ## User Scenarios & Testing _(mandatory)_
 
