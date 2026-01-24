@@ -11,4 +11,7 @@ __all__ = [
     "FetchError",
     "FetchResult",
     "BatchFetchResult",
+    "LearningResourceError",
+    "NetworkError",
+    "ParseError",
 ]

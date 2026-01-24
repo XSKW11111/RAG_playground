@@ -14,7 +14,7 @@ from service.resource_manager.learning_resource_manager import (
     NetworkError,
     ParseError,
 )
-from utils.fetch_models import FetchResult, BatchFetchResult
+from utils.fetch_models import FetchResult, BatchFetchResult, FetchError
 from models.document import CustomDocument
 
 
@@ -329,6 +329,191 @@ class TestLearningResourceManager(unittest.TestCase):
         self.assertGreater(len(callback_calls), 0)
         # Last call should be (total, total)
         self.assertEqual(callback_calls[-1], (2, 2))
+
+    # ========================================================================
+    # User Story 1: Robust Resource Fetching - Retry Logic Tests
+    # ========================================================================
+
+    @patch("service.resource_manager.learning_resource_manager.time.sleep")
+    def test_fetch_all_rate_limit_with_exponential_backoff(self, mock_sleep):
+        """Test fetch_all retries with exponential backoff on rate limit errors (T003)."""
+
+        # Mock fetch_page to fail 2 times with rate_limit, then succeed
+        rate_limit_error = FetchError(
+            url="https://example.com/page1",
+            error_type="rate_limited",
+            message="Rate limit exceeded",
+            status_code=429,
+        )
+        success_article = Article(
+            url="https://example.com/page1",
+            metadata=ArticleMetadata(
+                title="Test Page",
+                description="Test",
+                headings=[],
+            ),
+            content="Content",
+            fetched_at=datetime.now(),
+        )
+
+        with patch.object(
+            self.manager,
+            "fetch_page",
+            side_effect=[
+                FetchResult(
+                    success=False, error=rate_limit_error
+                ),  # First attempt fails
+                FetchResult(
+                    success=False, error=rate_limit_error
+                ),  # Second attempt fails
+                FetchResult(
+                    success=True, data=success_article
+                ),  # Third attempt succeeds
+            ],
+        ):
+            urls = ["https://example.com/page1"]
+            result = self.manager.fetch_all(urls=urls)
+
+            # Verify success after retries
+            self.assertEqual(result.success_count, 1)
+            self.assertEqual(result.failure_count, 0)
+            self.assertEqual(len(result.items), 1)
+
+            # Verify exponential backoff: delays should be request_delay * (2^0), request_delay * (2^1)
+            # With request_delay=0.1, we expect: 0.1, 0.2
+            expected_delays = [0.1 * (2**i) for i in range(2)]  # [0.1, 0.2]
+            actual_delays = [
+                call[0][0] if isinstance(call[0], tuple) else call[0]
+                for call in mock_sleep.call_args_list
+            ]
+            # Extract sleep duration from calls
+            sleep_calls = [
+                args[0] if args else 0 for args, _ in mock_sleep.call_args_list
+            ]
+            self.assertEqual(
+                len(sleep_calls), 2, f"Expected 2 sleep calls, got {len(sleep_calls)}"
+            )
+            self.assertAlmostEqual(
+                sleep_calls[0],
+                0.1,
+                places=2,
+                msg="First retry should wait 0.1s (2^0 * request_delay)",
+            )
+            self.assertAlmostEqual(
+                sleep_calls[1],
+                0.2,
+                places=2,
+                msg="Second retry should wait 0.2s (2^1 * request_delay)",
+            )
+
+    @patch("service.resource_manager.learning_resource_manager.time.sleep")
+    def test_fetch_all_max_retries_exhaustion(self, mock_sleep):
+        """Test fetch_all stops retrying after max_retries and records failure (T004)."""
+
+        # Mock fetch_page to always return rate_limit error
+        rate_limit_error = FetchError(
+            url="https://example.com/page1",
+            error_type="rate_limited",
+            message="Rate limit exceeded",
+            status_code=429,
+        )
+
+        with patch.object(
+            self.manager,
+            "fetch_page",
+            return_value=FetchResult(success=False, error=rate_limit_error),
+        ):
+            urls = ["https://example.com/page1"]
+            result = self.manager.fetch_all(urls=urls)
+
+            # Verify failure after max_retries (max_retries=2 in setUp)
+            self.assertEqual(result.success_count, 0)
+            self.assertEqual(result.failure_count, 1)
+            self.assertEqual(len(result.items), 0)
+            self.assertEqual(len(result.failures), 1)
+            self.assertEqual(result.failures[0].error_type, "rate_limited")
+
+            # Verify it retried max_retries times (2 retries = 2 sleep calls)
+            self.assertEqual(
+                mock_sleep.call_count, 2, "Should sleep for each retry attempt"
+            )
+
+    @patch("service.resource_manager.learning_resource_manager.time.sleep")
+    def test_fetch_all_mixed_error_types(self, mock_sleep):
+        """Test fetch_all continues retry count with mixed error types (T010)."""
+
+        # Mock fetch_page to return rate_limit, then 500 error, then rate_limit again
+        rate_limit_error = FetchError(
+            url="https://example.com/page1",
+            error_type="rate_limited",
+            message="Rate limit exceeded",
+            status_code=429,
+        )
+        server_error = FetchError(
+            url="https://example.com/page1",
+            error_type="network",  # 500 error treated as network error
+            message="Internal Server Error",
+            status_code=500,
+        )
+
+        with patch.object(
+            self.manager,
+            "fetch_page",
+            side_effect=[
+                FetchResult(success=False, error=rate_limit_error),  # First: rate limit
+                FetchResult(success=False, error=server_error),  # Second: 500 error
+                FetchResult(
+                    success=False, error=rate_limit_error
+                ),  # Third: rate limit again
+            ],
+        ):
+            urls = ["https://example.com/page1"]
+            result = self.manager.fetch_all(urls=urls)
+
+            # Should fail after max_retries (2) attempts
+            self.assertEqual(result.success_count, 0)
+            self.assertEqual(result.failure_count, 1)
+            # Verify it consumed all retry attempts (2 sleep calls for 2 retries)
+            self.assertEqual(mock_sleep.call_count, 2)
+
+    def test_fetch_all_zero_retries(self):
+        """Test fetch_all with max_retries=0 skips retries (T011)."""
+
+        # Create manager with max_retries=0
+        manager = LearningResourceManager(
+            sitemap_url="https://example.com/sitemap.xml",
+            request_delay=0.1,
+            timeout=5,
+            max_retries=0,
+        )
+
+        rate_limit_error = FetchError(
+            url="https://example.com/page1",
+            error_type="rate_limited",
+            message="Rate limit exceeded",
+            status_code=429,
+        )
+
+        with (
+            patch.object(
+                manager,
+                "fetch_page",
+                return_value=FetchResult(success=False, error=rate_limit_error),
+            ),
+            patch(
+                "service.resource_manager.learning_resource_manager.time.sleep"
+            ) as mock_sleep,
+        ):
+            urls = ["https://example.com/page1"]
+            result = manager.fetch_all(urls=urls)
+
+            # Should fail immediately without retries
+            self.assertEqual(result.success_count, 0)
+            self.assertEqual(result.failure_count, 1)
+            # Verify no sleep calls (no retries attempted)
+            self.assertEqual(
+                mock_sleep.call_count, 0, "Should not sleep when max_retries=0"
+            )
 
     def test_to_documents_chunking(self):
         """Test to_documents converting articles to CustomDocument with chunking."""
