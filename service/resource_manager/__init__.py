@@ -5,10 +5,8 @@ from service.resource_manager.learning_resource_manager import (
     PageUrl,
     ArticleMetadata,
     Article,
-    LearningResourceError,
-    NetworkError,
-    ParseError
 )
+from utils.errors import LearningResourceError, NetworkError, ParseError
 from utils.fetch_models import FetchError, FetchResult, BatchFetchResult
 
 __all__ = [
