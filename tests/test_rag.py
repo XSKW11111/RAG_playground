@@ -104,20 +104,27 @@ class TestRAG(unittest.TestCase):
         loaded_index = faiss.read_index(save_path)
         self.assertEqual(loaded_index.ntotal, 10)
 
+    @patch('rag.config')
     @patch('service.embedding.embedding.OpenAI')
     @patch('service.embedding.embedding.config')
-    def test_build_index(self, mock_config, mock_openai):
-        """Test building an index from scratch."""
-        mock_config.OPENAI_API_KEY = "test-key"
-        mock_config.CHUNK_SIZE = 10
-        mock_config.EMBEDDING_DIMENSIONS = 128
+    def test_build_index(self, mock_embedding_config, mock_openai, mock_rag_config):
+        """Test building an index from scratch with file loading and chunking in RAG."""
+        from pathlib import Path
+        
+        mock_embedding_config.OPENAI_API_KEY = "test-key"
+        mock_embedding_config.EMBEDDING_DIMENSIONS = 128
+        
+        mock_rag_config.CHUNK_SIZE = 10
+        mock_rag_config.EMBEDDING_DIMENSIONS = 128
+        mock_rag_config.EMBEDDINGS_DIR = Path(self.temp_dir)
+        mock_rag_config.FAISS_HNSW_M = 32
 
         # Create temporary text file
         input_path = os.path.join(self.temp_dir, "test.txt")
         with open(input_path, 'w') as f:
-            f.write("A" * 25)  # Will create 3 chunks
+            f.write("A" * 25)  # Will create 3 chunks (handled by RAG.embed_text())
 
-        # Mock embeddings
+        # Mock embeddings - should be called once per chunk
         mock_embedding = np.random.random(128).tolist()
         mock_response = Mock()
         mock_response.data = [Mock(embedding=mock_embedding)]
@@ -127,6 +134,12 @@ class TestRAG(unittest.TestCase):
         mock_openai.return_value = mock_client
 
         embedding_model = OpenAIEmbeddingModel()
+        # Verify model has correct dimensions
+        self.assertEqual(embedding_model.dimensions, 128)
+        
+        # Mock load_embeddings to raise FileNotFoundError so new embeddings are generated
+        embedding_model.load_embeddings = Mock(side_effect=FileNotFoundError("File not found"))
+        
         index_path = os.path.join(self.temp_dir, "test.faiss")
         rag = RAG(embedding_model, index_path)
 
@@ -134,11 +147,13 @@ class TestRAG(unittest.TestCase):
 
         self.assertIsNotNone(rag.index)
         self.assertEqual(rag.index.ntotal, 3)  # 3 chunks
+        # Verify embed() was called 3 times (once per chunk) - RAG handles chunking
+        self.assertEqual(mock_client.embeddings.create.call_count, 3)
 
     @patch('service.embedding.embedding.OpenAI')
     @patch('service.embedding.embedding.config')
     def test_query(self, mock_config, mock_openai):
-        """Test querying the RAG system."""
+        """Test querying the RAG system using embed() interface."""
         mock_config.OPENAI_API_KEY = "test-key"
         mock_config.EMBEDDING_DIMENSIONS = 128
 
@@ -151,7 +166,7 @@ class TestRAG(unittest.TestCase):
         index.add(vectors)
         faiss.write_index(index, index_path)
 
-        # Mock query embedding
+        # Mock query embedding - embed() should be called, not create_embeddings()
         query_embedding = np.random.random(dim).tolist()
         mock_response = Mock()
         mock_response.data = [Mock(embedding=query_embedding)]
@@ -171,6 +186,10 @@ class TestRAG(unittest.TestCase):
             self.assertIn("index", result)
             self.assertIsInstance(result["distance"], float)
             self.assertIsInstance(result["index"], int)
+        # Verify embed() was called (not create_embeddings())
+        mock_client.embeddings.create.assert_called_once()
+        call_args = mock_client.embeddings.create.call_args
+        self.assertEqual(call_args.kwargs['input'], "test query")
 
     @patch('service.embedding.embedding.OpenAI')
     @patch('service.embedding.embedding.config')
@@ -247,20 +266,23 @@ class TestRAG(unittest.TestCase):
         results = rag.query("test query", k=10)
         self.assertEqual(len(results), 10)
 
+    @patch('rag.config')
     @patch('service.embedding.embedding.OpenAI')
     @patch('service.embedding.embedding.config')
-    def test_embed_text(self, mock_config, mock_openai):
-        """Test the embed_text wrapper method."""
-        mock_config.OPENAI_API_KEY = "test-key"
-        mock_config.CHUNK_SIZE = 10
-        mock_config.EMBEDDING_DIMENSIONS = 128
+    def test_embed_text(self, mock_embedding_config, mock_openai, mock_rag_config):
+        """Test embed_text loads file, chunks text, and calls embed() for each chunk."""
+        mock_embedding_config.OPENAI_API_KEY = "test-key"
+        mock_embedding_config.EMBEDDING_DIMENSIONS = 128
+        
+        mock_rag_config.CHUNK_SIZE = 10
+        mock_rag_config.EMBEDDING_DIMENSIONS = 128
 
-        # Create temporary text file
+        # Create temporary text file with content that will be chunked
         input_path = os.path.join(self.temp_dir, "test.txt")
         with open(input_path, 'w') as f:
-            f.write("Test content")
+            f.write("A" * 25)  # 25 chars, will create 3 chunks (10, 10, 5)
 
-        # Mock embeddings
+        # Mock embeddings - should be called once per chunk
         mock_embedding = np.random.random(128).tolist()
         mock_response = Mock()
         mock_response.data = [Mock(embedding=mock_embedding)]
@@ -270,6 +292,9 @@ class TestRAG(unittest.TestCase):
         mock_openai.return_value = mock_client
 
         embedding_model = OpenAIEmbeddingModel()
+        # Verify model has correct dimensions
+        self.assertEqual(embedding_model.dimensions, 128)
+        
         index_path = os.path.join(self.temp_dir, "test.faiss")
         rag = RAG(embedding_model, index_path)
 
@@ -277,6 +302,12 @@ class TestRAG(unittest.TestCase):
 
         self.assertIsInstance(embeddings, np.ndarray)
         self.assertEqual(embeddings.shape[1], 128)
+        self.assertEqual(embeddings.shape[0], 3)  # 3 chunks
+        # Verify embed() was called 3 times (once per chunk)
+        self.assertEqual(mock_client.embeddings.create.call_count, 3)
+        # Verify each call used correct dimensions
+        for call in mock_client.embeddings.create.call_args_list:
+            self.assertEqual(call.kwargs['dimensions'], 128)
 
 
 if __name__ == '__main__':

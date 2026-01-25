@@ -1,7 +1,5 @@
 from openai import OpenAI, OpenAIError
 import os
-from pathlib import Path
-from typing import List
 import numpy as np
 from utils.logger import get_logger
 import config
@@ -10,7 +8,7 @@ logger = get_logger(__name__)
 
 
 class EmbeddingModel:
-    def embed(self, input_data) -> np.ndarray:
+    def embed(self, input_data) -> list[float]:
         raise NotImplementedError("Embed method not implemented")
 
     def query(self, query) -> str:
@@ -18,56 +16,61 @@ class EmbeddingModel:
 
 
 class OpenAIEmbeddingModel(EmbeddingModel):
-    def __init__(self, model_name="text-embedding-3-small"):
+    def __init__(self, model_name="text-embedding-3-small", dimensions: int = None):
         """
         Initialize OpenAI Embedding Model.
 
         Args:
             model_name: The OpenAI embedding model to use (default: text-embedding-3-small)
-        """
-
-        self.model_name = model_name
-        self.client = OpenAI(api_key=config.OPENAI_API_KEY)
-
-    def embed(self, input_data) -> np.ndarray:
-        """
-        Embed text or file content into a vector.
-
-        Args:
-            input_data: Either a string of text or a file path (.txt or .md)
-
-        Returns:
-            List of floats representing the embedding vector
+            dimensions: Embedding dimensions (default: config.EMBEDDING_DIMENSIONS)
 
         Raises:
-            FileNotFoundError: If the file path doesn't exist
-            ValueError: If the file format is not supported
-            openai.OpenAIError: If the API call fails
+            ValueError: If dimensions is invalid or API key is missing
         """
-        # Determine if input is a file path or text string
-        text = self._get_text_from_input(input_data)
+        self.model_name = model_name
+        self.dimensions = dimensions if dimensions is not None else config.EMBEDDING_DIMENSIONS
+        self.client = OpenAI(api_key=config.OPENAI_API_KEY)
 
-        chunks = self.process_text(text)
-        # Call OpenAI API to generate embeddings
+    def embed(self, text: str) -> list[float]:
+        """
+        Embed text string into a vector representation.
 
-        embeddings = np.array([]).reshape(0, config.EMBEDDING_DIMENSIONS)
-        for i, chunk in enumerate(chunks):
-            try:
-                embedding = self.create_embeddings(chunk, config.EMBEDDING_DIMENSIONS)
-                embedding = np.array(embedding)
-                logger.debug(
-                    f"Embedding {i + 1}/{len(chunks)} - shape: {embedding.shape}"
-                )
-                embeddings = np.concatenate(
-                    (embeddings, embedding.reshape(1, config.EMBEDDING_DIMENSIONS)),
-                    axis=0,
-                )
-            except Exception as e:
-                logger.error(
-                    f"Failed to generate embedding for chunk {i + 1}: {str(e)}"
-                )
-                raise OpenAIError(f"Failed to generate embedding: {str(e)}")
-        return embeddings
+        Args:
+            text: Text string to embed. Must be non-empty string.
+
+        Returns:
+            List of floats representing the embedding vector.
+            Length determined by instance dimensions.
+
+        Raises:
+            TypeError: If input is not a string.
+            ValueError: If input is empty or whitespace-only.
+            OpenAIError: If API call fails (network, authentication, rate limit, etc.).
+        """
+        # Input type validation
+        if not isinstance(text, str):
+            raise TypeError(
+                f"embed() accepts only text strings, not {type(text).__name__}. "
+                f"File paths are not supported. Load file content before calling embed()."
+            )
+
+        # Input content validation
+        if not text.strip():
+            raise ValueError("embed() requires non-empty text string")
+
+        try:
+            logger.debug(f"Creating embedding for text (length: {len(text)}, dimensions: {self.dimensions})")
+            response = self.client.embeddings.create(
+                input=text,
+                model=self.model_name,
+                dimensions=self.dimensions
+            )
+            embedding = response.data[0].embedding
+            logger.debug(f"Successfully created embedding (dimensions: {len(embedding)})")
+            return embedding
+        except Exception as e:
+            logger.error(f"Failed to create embedding: {str(e)}")
+            raise OpenAIError(f"Failed to create embedding: {str(e)}") from e
 
     def save_embeddings(self, embeddings: np.ndarray, save_path: str):
         try:
@@ -82,47 +85,3 @@ class OpenAIEmbeddingModel(EmbeddingModel):
         except Exception as e:
             raise IOError(f"Failed to load embeddings from {load_path}: {str(e)}")
 
-    def _get_text_from_input(self, input_data) -> str:
-        """
-        Extract text from input, whether it's a string or file path.
-
-        Args:
-            input_data: Either a string or file path
-
-        Returns:
-            The text content as a string
-
-        Raises:
-            FileNotFoundError: If the file doesn't exist
-            ValueError: If the file format is not supported
-        """
-        # Check if input_data is a file path
-        path = Path(input_data)
-
-        try:
-            with open(path, "r") as f:
-                return f.read()
-        except Exception as e:
-            raise IOError(f"Failed to read file {path}: {str(e)}")
-
-    def process_text(self, text) -> List[str]:
-        """
-        Process text by splitting it into chunks of the specified size.
-        """
-        chunks = []
-        for i in range(0, len(text), config.CHUNK_SIZE):
-            chunks.append(text[i : i + config.CHUNK_SIZE])
-        return chunks
-
-    def create_embeddings(self, text, dimensions=768) -> List[float]:
-        """
-        Create embeddings for the given text.
-        """
-        try:
-            response = self.client.embeddings.create(
-                input=text, model=self.model_name, dimensions=dimensions
-            )
-
-            return response.data[0].embedding
-        except Exception as e:
-            raise OpenAIError(f"Failed to create embeddings: {str(e)}")

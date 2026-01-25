@@ -56,103 +56,28 @@ class TestOpenAIEmbeddingModel(unittest.TestCase):
 
     @patch('service.embedding.embedding.OpenAI')
     @patch('service.embedding.embedding.config')
-    def test_get_text_from_input_file(self, mock_config, mock_openai):
-        """Test reading text from a file."""
+    def test_init_with_dimensions(self, mock_config, mock_openai):
+        """Test model initialization with dimensions parameter."""
         mock_config.OPENAI_API_KEY = self.api_key
+        mock_config.EMBEDDING_DIMENSIONS = 768
 
-        # Create a temporary file
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
-            f.write("Test content")
-            temp_file = f.name
+        model = OpenAIEmbeddingModel(dimensions=1536)
 
-        try:
-            model = OpenAIEmbeddingModel()
-            text = model._get_text_from_input(temp_file)
-
-            self.assertEqual(text, "Test content")
-        finally:
-            os.unlink(temp_file)
+        self.assertEqual(model.dimensions, 1536)
+        mock_openai.assert_called_once_with(api_key=self.api_key)
 
     @patch('service.embedding.embedding.OpenAI')
     @patch('service.embedding.embedding.config')
-    def test_get_text_from_input_file_not_found(self, mock_config, mock_openai):
-        """Test reading from a non-existent file."""
+    def test_init_default_dimensions(self, mock_config, mock_openai):
+        """Test model initialization with default dimensions from config."""
         mock_config.OPENAI_API_KEY = self.api_key
+        mock_config.EMBEDDING_DIMENSIONS = 768
 
         model = OpenAIEmbeddingModel()
 
-        with self.assertRaises(IOError):
-            model._get_text_from_input("/nonexistent/file.txt")
+        self.assertEqual(model.dimensions, 768)
 
-    @patch('service.embedding.embedding.OpenAI')
-    @patch('service.embedding.embedding.config')
-    def test_process_text(self, mock_config, mock_openai):
-        """Test text chunking."""
-        mock_config.OPENAI_API_KEY = self.api_key
-        mock_config.CHUNK_SIZE = 10
 
-        model = OpenAIEmbeddingModel()
-        text = "A" * 25  # 25 characters
-        chunks = model.process_text(text)
-
-        self.assertEqual(len(chunks), 3)  # 3 chunks (10, 10, 5)
-        self.assertEqual(chunks[0], "A" * 10)
-        self.assertEqual(chunks[1], "A" * 10)
-        self.assertEqual(chunks[2], "A" * 5)
-
-    @patch('service.embedding.embedding.OpenAI')
-    @patch('service.embedding.embedding.config')
-    def test_process_text_empty(self, mock_config, mock_openai):
-        """Test processing empty text."""
-        mock_config.OPENAI_API_KEY = self.api_key
-        mock_config.CHUNK_SIZE = 10
-
-        model = OpenAIEmbeddingModel()
-        chunks = model.process_text("")
-
-        # Empty text produces no chunks
-        self.assertEqual(len(chunks), 0)
-
-    @patch('service.embedding.embedding.OpenAI')
-    @patch('service.embedding.embedding.config')
-    def test_create_embeddings(self, mock_config, mock_openai):
-        """Test creating embeddings via API."""
-        mock_config.OPENAI_API_KEY = self.api_key
-
-        # Mock the API response
-        mock_embedding = [0.1, 0.2, 0.3, 0.4, 0.5]
-        mock_response = Mock()
-        mock_response.data = [Mock(embedding=mock_embedding)]
-
-        mock_client = Mock()
-        mock_client.embeddings.create.return_value = mock_response
-        mock_openai.return_value = mock_client
-
-        model = OpenAIEmbeddingModel()
-        result = model.create_embeddings("test text", dimensions=5)
-
-        self.assertEqual(result, mock_embedding)
-        mock_client.embeddings.create.assert_called_once_with(
-            input="test text",
-            model=model.model_name,
-            dimensions=5
-        )
-
-    @patch('service.embedding.embedding.OpenAI')
-    @patch('service.embedding.embedding.config')
-    def test_create_embeddings_api_error(self, mock_config, mock_openai):
-        """Test handling API errors when creating embeddings."""
-        mock_config.OPENAI_API_KEY = self.api_key
-
-        mock_client = Mock()
-        mock_client.embeddings.create.side_effect = Exception("API Error")
-        mock_openai.return_value = mock_client
-
-        model = OpenAIEmbeddingModel()
-
-        from openai import OpenAIError
-        with self.assertRaises(OpenAIError):
-            model.create_embeddings("test text")
 
     @patch('service.embedding.embedding.OpenAI')
     @patch('service.embedding.embedding.config')
@@ -215,37 +140,148 @@ class TestOpenAIEmbeddingModel(unittest.TestCase):
 
     @patch('service.embedding.embedding.OpenAI')
     @patch('service.embedding.embedding.config')
-    def test_embed_full_pipeline(self, mock_config, mock_openai):
-        """Test the full embed pipeline with file input."""
+    def test_embed_accepts_text_string(self, mock_config, mock_openai):
+        """Test embed() accepts text string and returns list[float]."""
         mock_config.OPENAI_API_KEY = self.api_key
+        mock_config.EMBEDDING_DIMENSIONS = 768
+
+        # Mock the API response
+        mock_embedding = [0.1] * 768
+        mock_response = Mock()
+        mock_response.data = [Mock(embedding=mock_embedding)]
+
+        mock_client = Mock()
+        mock_client.embeddings.create.return_value = mock_response
+        mock_openai.return_value = mock_client
+
+        model = OpenAIEmbeddingModel()
+        # Verify model has correct dimensions from config
+        self.assertEqual(model.dimensions, 768)
+        
+        result = model.embed("test text")
+
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 768)
+        self.assertTrue(all(isinstance(x, float) for x in result))
+        mock_client.embeddings.create.assert_called_once_with(
+            input="test text",
+            model=model.model_name,
+            dimensions=768
+        )
+
+    @patch('service.embedding.embedding.OpenAI')
+    @patch('service.embedding.embedding.config')
+    def test_embed_rejects_non_string(self, mock_config, mock_openai):
+        """Test embed() raises TypeError for non-string input."""
+        mock_config.OPENAI_API_KEY = self.api_key
+
+        model = OpenAIEmbeddingModel()
+
+        with self.assertRaises(TypeError):
+            model.embed(123)
+
+        with self.assertRaises(TypeError):
+            model.embed(None)
+
+        with self.assertRaises(TypeError):
+            model.embed(["list", "of", "strings"])
+
+        with self.assertRaises(TypeError):
+            model.embed({"dict": "value"})
+
+    @patch('service.embedding.embedding.OpenAI')
+    @patch('service.embedding.embedding.config')
+    def test_embed_rejects_empty_string(self, mock_config, mock_openai):
+        """Test embed() raises ValueError for empty string."""
+        mock_config.OPENAI_API_KEY = self.api_key
+
+        model = OpenAIEmbeddingModel()
+
+        with self.assertRaises(ValueError):
+            model.embed("")
+
+        with self.assertRaises(ValueError):
+            model.embed("   ")
+
+    @patch('service.embedding.embedding.OpenAI')
+    @patch('service.embedding.embedding.config')
+    def test_embed_returns_list_of_floats(self, mock_config, mock_openai):
+        """Test embed() returns list[float] with correct dimensions."""
+        mock_config.OPENAI_API_KEY = self.api_key
+        mock_config.EMBEDDING_DIMENSIONS = 1536
+
+        # Mock the API response
+        mock_embedding = [0.5] * 1536
+        mock_response = Mock()
+        mock_response.data = [Mock(embedding=mock_embedding)]
+
+        mock_client = Mock()
+        mock_client.embeddings.create.return_value = mock_response
+        mock_openai.return_value = mock_client
+
+        model = OpenAIEmbeddingModel(dimensions=1536)
+        result = model.embed("sample text")
+
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 1536)
+        self.assertTrue(all(isinstance(x, float) for x in result))
+        self.assertTrue(all(isinstance(x, (int, float)) for x in result))  # floats are numbers
+
+    @patch('service.embedding.embedding.OpenAI')
+    @patch('service.embedding.embedding.config')
+    def test_embed_no_file_operations(self, mock_config, mock_openai):
+        """Test embed() does not perform file I/O operations."""
+        mock_config.OPENAI_API_KEY = self.api_key
+        mock_config.EMBEDDING_DIMENSIONS = 768
+
+        # Mock the API response
+        mock_embedding = [0.1] * 768
+        mock_response = Mock()
+        mock_response.data = [Mock(embedding=mock_embedding)]
+
+        mock_client = Mock()
+        mock_client.embeddings.create.return_value = mock_response
+        mock_openai.return_value = mock_client
+
+        # Create model first (before patching open, in case __init__ uses it)
+        model = OpenAIEmbeddingModel()
+        
+        # Mock file operations to ensure they're not called during embed()
+        with patch('builtins.open', side_effect=Exception("File operations should not be called")):
+            result = model.embed("test text")
+
+            # Should succeed without file operations
+            self.assertIsInstance(result, list)
+            self.assertEqual(len(result), 768)
+
+    @patch('service.embedding.embedding.OpenAI')
+    @patch('service.embedding.embedding.config')
+    def test_embed_no_text_chunking(self, mock_config, mock_openai):
+        """Test embed() does not perform text chunking/preprocessing."""
+        mock_config.OPENAI_API_KEY = self.api_key
+        mock_config.EMBEDDING_DIMENSIONS = 768
         mock_config.CHUNK_SIZE = 10
-        mock_config.EMBEDDING_DIMENSIONS = 3
 
-        # Create temporary file
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False) as f:
-            f.write("A" * 25)  # Will create 3 chunks
-            temp_file = f.name
+        # Mock the API response - should be called once with full text
+        mock_embedding = [0.1] * 768
+        mock_response = Mock()
+        mock_response.data = [Mock(embedding=mock_embedding)]
 
-        try:
-            # Mock API responses
-            mock_embedding = [0.1, 0.2, 0.3]
-            mock_response = Mock()
-            mock_response.data = [Mock(embedding=mock_embedding)]
+        mock_client = Mock()
+        mock_client.embeddings.create.return_value = mock_response
+        mock_openai.return_value = mock_client
 
-            mock_client = Mock()
-            mock_client.embeddings.create.return_value = mock_response
-            mock_openai.return_value = mock_client
+        model = OpenAIEmbeddingModel()
+        long_text = "A" * 100  # Longer than CHUNK_SIZE but should be embedded as single text
+        result = model.embed(long_text)
 
-            model = OpenAIEmbeddingModel()
-            result = model.embed(temp_file)
-
-            # Should have 3 embeddings (one per chunk)
-            self.assertEqual(result.shape, (3, 3))
-            # All embeddings should be the same (mocked)
-            expected = np.array([mock_embedding] * 3)
-            np.testing.assert_array_equal(result, expected)
-        finally:
-            os.unlink(temp_file)
+        # Should be called once with the full text (no chunking)
+        self.assertEqual(mock_client.embeddings.create.call_count, 1)
+        call_args = mock_client.embeddings.create.call_args
+        self.assertEqual(call_args.kwargs['input'], long_text)
+        self.assertEqual(call_args.kwargs['dimensions'], 768)
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 768)
 
 
 if __name__ == '__main__':

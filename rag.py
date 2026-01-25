@@ -61,7 +61,31 @@ class RAG:
         logger.info(f"Index built successfully with {self.index.ntotal} vectors")
 
     def embed_text(self, input_path):
-        return self.embedding_model.embed(input_path)
+        """
+        Load text from file, chunk it, and create embeddings.
+
+        Args:
+            input_path: Path to text file.
+
+        Returns:
+            NumPy array of embedding vectors (one per chunk).
+        """
+        # Load file content
+        with open(input_path, 'r', encoding='utf-8') as f:
+            text = f.read()
+
+        # Chunk text (moved from embedding service)
+        chunks = []
+        for i in range(0, len(text), config.CHUNK_SIZE):
+            chunks.append(text[i:i + config.CHUNK_SIZE])
+
+        # Create embeddings for each chunk
+        embeddings = []
+        for chunk in chunks:
+            embedding = self.embedding_model.embed(chunk)
+            embeddings.append(embedding)
+
+        return np.array(embeddings)
 
     def query(self, query_text, k=5):
         """
@@ -78,8 +102,8 @@ class RAG:
         if self.index is None:
             self.load_index()
 
-        # Create embedding for the query
-        query_embedding = self.embedding_model.create_embeddings(query_text)
+        # Create embedding for the query using embed() method
+        query_embedding = self.embedding_model.embed(query_text)
         query_vector = np.array(query_embedding).reshape(1, -1)
 
         # Search the index
