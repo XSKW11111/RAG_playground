@@ -5,6 +5,7 @@ set -e
 JSON_MODE=false
 SHORT_NAME=""
 BRANCH_NUMBER=""
+BRANCH_TYPE="feat"  # Default type
 ARGS=()
 i=1
 while [ $i -le $# ]; do
@@ -40,18 +41,44 @@ while [ $i -le $# ]; do
             fi
             BRANCH_NUMBER="$next_arg"
             ;;
+        --type)
+            if [ $((i + 1)) -gt $# ]; then
+                echo 'Error: --type requires a value (feat, fix, or chore)' >&2
+                exit 1
+            fi
+            i=$((i + 1))
+            next_arg="${!i}"
+            if [[ "$next_arg" == --* ]]; then
+                echo 'Error: --type requires a value' >&2
+                exit 1
+            fi
+            case "$next_arg" in
+                feat|fix|chore)
+                    BRANCH_TYPE="$next_arg"
+                    ;;
+                *)
+                    echo "Error: --type must be one of: feat, fix, chore" >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
         --help|-h) 
-            echo "Usage: $0 [--json] [--short-name <name>] [--number N] <feature_description>"
+            echo "Usage: $0 [--json] [--type <feat|fix|chore>] [--short-name <name>] [--number N] <feature_description>"
             echo ""
             echo "Options:"
             echo "  --json              Output in JSON format"
+            echo "  --type <type>       Branch type: feat (default), fix, or chore"
             echo "  --short-name <name> Provide a custom short name (2-4 words) for the branch"
             echo "  --number N          Specify branch number manually (overrides auto-detection)"
             echo "  --help, -h          Show this help message"
             echo ""
             echo "Examples:"
             echo "  $0 'Add user authentication system' --short-name 'user-auth'"
-            echo "  $0 'Implement OAuth2 integration for API' --number 5"
+            echo "  $0 'Fix login bug' --type fix"
+            echo "  $0 'Update dependencies' --type chore"
+            echo ""
+            echo "Branch names will be: {type}/{username}-{number}-{short-name}"
+            echo "  Example: feat/john-001-user-auth"
             exit 0
             ;;
         *) 
@@ -63,9 +90,27 @@ done
 
 FEATURE_DESCRIPTION="${ARGS[*]}"
 if [ -z "$FEATURE_DESCRIPTION" ]; then
-    echo "Usage: $0 [--json] [--short-name <name>] [--number N] <feature_description>" >&2
+    echo "Usage: $0 [--json] [--type <feat|fix|chore>] [--short-name <name>] [--number N] <feature_description>" >&2
     exit 1
 fi
+
+# Function to get and sanitize username for branch names
+get_username() {
+    local username=""
+
+    # Try git config first (preferred for team environments)
+    if git rev-parse --show-toplevel >/dev/null 2>&1; then
+        username=$(git config user.name 2>/dev/null || echo "")
+    fi
+
+    # Fallback to system username
+    if [ -z "$username" ]; then
+        username=$(whoami 2>/dev/null || echo "user")
+    fi
+
+    # Sanitize: lowercase, replace spaces/special chars with hyphens, keep only alphanumeric and hyphens
+    echo "$username" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g' | sed 's/-\+/-/g' | sed 's/^-//' | sed 's/-$//'
+}
 
 # Function to find the repository root by searching for existing project markers
 find_repo_root() {
@@ -89,10 +134,13 @@ get_highest_from_specs() {
         for dir in "$specs_dir"/*; do
             [ -d "$dir" ] || continue
             dirname=$(basename "$dir")
-            number=$(echo "$dirname" | grep -o '^[0-9]\+' || echo "0")
-            number=$((10#$number))
-            if [ "$number" -gt "$highest" ]; then
-                highest=$number
+            # Match pattern: {type}/{username}-{number}-
+            if echo "$dirname" | grep -qE '^(feat|fix|chore)/[^/]+-[0-9]+-'; then
+                number=$(echo "$dirname" | sed -E 's|^(feat|fix|chore)/[^/]+-([0-9]+)-.*|\2|' || echo "0")
+                number=$((10#$number))
+                if [ "$number" -gt "$highest" ]; then
+                    highest=$number
+                fi
             fi
         done
     fi
@@ -112,9 +160,9 @@ get_highest_from_branches() {
             # Clean branch name: remove leading markers and remote prefixes
             clean_branch=$(echo "$branch" | sed 's/^[* ]*//; s|^remotes/[^/]*/||')
             
-            # Extract feature number if branch matches pattern ###-*
-            if echo "$clean_branch" | grep -q '^[0-9]\{3\}-'; then
-                number=$(echo "$clean_branch" | grep -o '^[0-9]\{3\}' || echo "0")
+            # Match pattern: {type}/{username}-{number}-
+            if echo "$clean_branch" | grep -qE '^(feat|fix|chore)/[^/]+-[0-9]+-'; then
+                number=$(echo "$clean_branch" | sed -E 's|^(feat|fix|chore)/[^/]+-([0-9]+)-.*|\2|' || echo "0")
                 number=$((10#$number))
                 if [ "$number" -gt "$highest" ]; then
                     highest=$number
@@ -248,15 +296,16 @@ fi
 
 # Force base-10 interpretation to prevent octal conversion (e.g., 010 → 8 in octal, but should be 10 in decimal)
 FEATURE_NUM=$(printf "%03d" "$((10#$BRANCH_NUMBER))")
-BRANCH_NAME="${FEATURE_NUM}-${BRANCH_SUFFIX}"
+USERNAME=$(get_username)
+BRANCH_NAME="${BRANCH_TYPE}/${USERNAME}-${FEATURE_NUM}-${BRANCH_SUFFIX}"
 
 # GitHub enforces a 244-byte limit on branch names
 # Validate and truncate if necessary
 MAX_BRANCH_LENGTH=244
 if [ ${#BRANCH_NAME} -gt $MAX_BRANCH_LENGTH ]; then
-    # Calculate how much we need to trim from suffix
-    # Account for: feature number (3) + hyphen (1) = 4 chars
-    MAX_SUFFIX_LENGTH=$((MAX_BRANCH_LENGTH - 4))
+    # Calculate prefix length: {type}/ + {username}- + {number}- = type length + 1 + username length + 1 + 3 + 1
+    PREFIX_LENGTH=$((${#BRANCH_TYPE} + 1 + ${#USERNAME} + 1 + 3 + 1))
+    MAX_SUFFIX_LENGTH=$((MAX_BRANCH_LENGTH - PREFIX_LENGTH))
     
     # Truncate suffix at word boundary if possible
     TRUNCATED_SUFFIX=$(echo "$BRANCH_SUFFIX" | cut -c1-$MAX_SUFFIX_LENGTH)
@@ -264,7 +313,7 @@ if [ ${#BRANCH_NAME} -gt $MAX_BRANCH_LENGTH ]; then
     TRUNCATED_SUFFIX=$(echo "$TRUNCATED_SUFFIX" | sed 's/-$//')
     
     ORIGINAL_BRANCH_NAME="$BRANCH_NAME"
-    BRANCH_NAME="${FEATURE_NUM}-${TRUNCATED_SUFFIX}"
+    BRANCH_NAME="${BRANCH_TYPE}/${USERNAME}-${FEATURE_NUM}-${TRUNCATED_SUFFIX}"
     
     >&2 echo "[specify] Warning: Branch name exceeded GitHub's 244-byte limit"
     >&2 echo "[specify] Original: $ORIGINAL_BRANCH_NAME (${#ORIGINAL_BRANCH_NAME} bytes)"
