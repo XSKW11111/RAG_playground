@@ -1,6 +1,10 @@
+from pathlib import Path
+
 import faiss
-from service.embedding.embedding import EmbeddingModel, OpenAIEmbeddingModel
 import numpy as np
+
+import config
+from service.embedding.embedding import EmbeddingModel, OpenAIEmbeddingModel
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -21,20 +25,16 @@ class RAG:
         faiss.write_index(self.index, save_path)
 
     def build_index(self, input_path, save_embeddings_path="embeddings.npy"):
-        save_embedding_full_path = (
-            "./embeddings/"
-            + input_path.split("/")[-1].replace(".txt", "")
-            + "/"
-            + save_embeddings_path
-        )
+        input_name = Path(input_path).stem
+        save_embedding_full_path = config.EMBEDDINGS_DIR / input_name / save_embeddings_path
         logger.info(f"Save embedding path: {save_embedding_full_path}")
         logger.info("Building index...")
         embeddings = np.array([])
 
         try:
-            embeddings = self.embedding_model.load_embeddings(save_embedding_full_path)
+            embeddings = self.embedding_model.load_embeddings(str(save_embedding_full_path))
             logger.info("Embeddings loaded from file")
-        except Exception as e:
+        except (FileNotFoundError, IOError) as e:
             logger.warning(
                 f"Failed to load embeddings from {save_embedding_full_path}: {str(e)}"
             )
@@ -44,19 +44,17 @@ class RAG:
             embeddings = self.embed_text(input_path)
             try:
                 self.embedding_model.save_embeddings(
-                    embeddings, save_embedding_full_path
+                    embeddings, str(save_embedding_full_path)
                 )
                 logger.info(f"Embeddings saved to {save_embedding_full_path}")
-            except Exception as e:
+            except (IOError, OSError) as e:
                 logger.error(
                     f"Failed to save embeddings to {save_embedding_full_path}: {str(e)}"
                 )
-        else:
-            logger.info("Embeddings loaded from file")
 
         logger.debug(f"Embeddings shape: {embeddings.shape}")
         dim = embeddings[0].shape[0]
-        self.index = faiss.IndexHNSWFlat(dim, 32)
+        self.index = faiss.IndexHNSWFlat(dim, config.FAISS_HNSW_M)
         for embedding in embeddings:
             self.index.add(embedding.reshape(1, dim))
 

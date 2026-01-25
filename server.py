@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, request, jsonify
 from rag import RAG
 from service.embedding.embedding import OpenAIEmbeddingModel
 import config

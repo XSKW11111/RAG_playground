@@ -78,7 +78,7 @@ class OpenAIEmbeddingModel(EmbeddingModel):
 
     def load_embeddings(self, load_path: str) -> np.ndarray:
         try:
-            return np.load(load_path, allow_pickle=True)
+            return np.load(load_path, allow_pickle=False)
         except Exception as e:
             raise IOError(f"Failed to load embeddings from {load_path}: {str(e)}")
 

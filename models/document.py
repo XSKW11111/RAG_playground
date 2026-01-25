@@ -182,6 +182,25 @@ class CustomDocument:
         """
         return self._parent_document_id is not None
 
+    def set_chunks(self, chunks: list["CustomDocument"]) -> None:
+        """
+        Set the chunks for this document.
+
+        Args:
+            chunks: List of CustomDocument instances to set as chunks.
+
+        Raises:
+            TypeError: If chunks is not a list or contains non-CustomDocument items.
+        """
+        if not isinstance(chunks, list):
+            raise TypeError("chunks must be a list")
+        for chunk in chunks:
+            if not isinstance(chunk, CustomDocument):
+                raise TypeError(
+                    f"All chunks must be CustomDocument instances, got {type(chunk)}"
+                )
+        self._chunks = chunks
+
     def to_langchain_document(self) -> LangChainDocument:
         """
         Convert this CustomDocument to a LangChain Document.
