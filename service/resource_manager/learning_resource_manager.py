@@ -593,6 +593,7 @@ class LearningResourceManager:
                 # Add chunks to parent Document
                 parent_doc.set_chunks(chunk_documents)
 
+
                 # Validate chunks list contains only CustomDocument instances (US2)
                 for chunk in chunk_documents:
                     if not isinstance(chunk, CustomDocument):
