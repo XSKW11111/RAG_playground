@@ -1,7 +1,6 @@
 """Unit tests for CustomDocument class."""
 
 import unittest
-from unittest.mock import Mock, patch, MagicMock
 from uuid import UUID, uuid4
 
 # Conditional import for LangChain Document (may not be available in test environment)

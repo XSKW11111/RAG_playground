@@ -1,7 +1,7 @@
 """Integration tests for the RAG pipeline."""
 
 import unittest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch
 import numpy as np
 import tempfile
 import os

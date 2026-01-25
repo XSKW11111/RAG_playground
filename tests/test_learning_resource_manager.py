@@ -323,7 +323,7 @@ class TestLearningResourceManager(unittest.TestCase):
             callback_calls.append((current, total))
 
         urls = ["https://example.com/page1", "https://example.com/page2"]
-        result = self.manager.fetch_all(urls=urls, progress_callback=progress_callback)
+        self.manager.fetch_all(urls=urls, progress_callback=progress_callback)
 
         # Verify callback was called
         self.assertGreater(len(callback_calls), 0)
@@ -381,11 +381,6 @@ class TestLearningResourceManager(unittest.TestCase):
 
             # Verify exponential backoff: delays should be request_delay * (2^0), request_delay * (2^1)
             # With request_delay=0.1, we expect: 0.1, 0.2
-            expected_delays = [0.1 * (2**i) for i in range(2)]  # [0.1, 0.2]
-            actual_delays = [
-                call[0][0] if isinstance(call[0], tuple) else call[0]
-                for call in mock_sleep.call_args_list
-            ]
             # Extract sleep duration from calls
             sleep_calls = [
                 args[0] if args else 0 for args, _ in mock_sleep.call_args_list
