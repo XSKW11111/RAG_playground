@@ -4,7 +4,6 @@ Learning Resource Manager
 Fetches and parses Effect House documentation for RAG indexing.
 """
 
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 import time
@@ -19,41 +18,9 @@ from utils.fetch_models import FetchError, FetchResult, BatchFetchResult
 from utils.request_util import get_http_error_type
 from utils.errors import NetworkError, ParseError
 from models.document import CustomDocument
+from models.article import PageUrl, ArticleMetadata, Article
 
 logger = get_logger(__name__)
-
-# ============================================================================
-# Data Classes
-# ============================================================================
-
-
-@dataclass
-class PageUrl:
-    """Represents a single URL entry from the sitemap."""
-
-    url: str
-    path: str
-    changefreq: str = "weekly"
-    priority: float = 0.5
-
-
-@dataclass
-class ArticleMetadata:
-    """Represents metadata extracted from HTML."""
-
-    title: str  # From <title> or <h1>
-    description: str  # From <meta name="description">
-    headings: list[str]  # Section headings (h1, h2, h3)
-
-
-@dataclass
-class Article:
-    """Represents extracted content from a documentation page."""
-
-    url: str
-    metadata: ArticleMetadata
-    content: str  # Clean text (HTML tags removed)
-    fetched_at: datetime
 
 
 # ============================================================================
