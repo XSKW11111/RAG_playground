@@ -591,7 +591,8 @@ class LearningResourceManager:
                     chunk_documents.append(chunk_doc)
 
                 # Add chunks to parent Document
-                parent_doc._chunks = chunk_documents
+                parent_doc.set_chunks(chunk_documents)
+
 
                 # Validate chunks list contains only CustomDocument instances (US2)
                 for chunk in chunk_documents:
