@@ -8,12 +8,9 @@ import requests
 
 from service.resource_manager.learning_resource_manager import (
     LearningResourceManager,
-    PageUrl,
-    ArticleMetadata,
-    Article,
-    NetworkError,
-    ParseError,
 )
+from models.article import PageUrl, ArticleMetadata, Article
+from utils.errors import NetworkError, ParseError
 from utils.fetch_models import FetchResult, BatchFetchResult, FetchError
 from models.document import CustomDocument
 
