@@ -1,9 +1,9 @@
 # Implementation Plan: [FEATURE]
 
-**Branch**: `[feat|fix|chore]/[feature-name]` | **Date**: [DATE] | **Spec**: [link]
-**Input**: Feature specification from `/specs/[###-feature-name]/spec.md`
+**Branch**: `feat/[username]-[number]-[feature-name]` | **Date**: [DATE] | **Spec**: [link]
+**Input**: Feature specification from `/specs/[type]/[username]-[number]-[feature-name]/spec.md`
 
-**Note**: Branch name MUST follow constitution convention: `feat/` for new features, `fix/` for bug fixes, `chore/` for maintenance tasks. Branch names MUST NOT include numbers or numeric prefixes (unless user explicitly requests to "stay in current branch").
+**Note**: Branch name MUST follow constitution convention: `feat/`, `fix/`, or `chore/` prefix, followed by username, number, and feature name (e.g., `feat/john-001-user-authentication`, `fix/jane-002-login-bug`). Format: `{type}/{username}-{number}-{feature-name}`
 
 **Note**: This template is filled in by the `/speckit.plan` command. See `.specify/templates/commands/plan.md` for the execution workflow.
 
@@ -37,14 +37,14 @@ _GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
 [Gates determined based on constitution file]
 
-**Branch Naming**: Verify branch follows `feat|fix|chore` convention per constitution. Branch name MUST NOT include numbers or numeric prefixes (unless user explicitly requests to "stay in current branch").
+**Branch Naming**: Verify branch follows `feat|fix|chore` convention per constitution with format `{type}/{username}-{number}-{feature-name}` (e.g., `feat/john-001-user-auth`).
 
 ## Project Structure
 
 ### Documentation (this feature)
 
 ```text
-specs/[###-feature]/
+specs/[type]/[username]-[number]-[feature]/
 ├── plan.md              # This file (/speckit.plan command output)
 ├── research.md          # Phase 0 output (/speckit.plan command)
 ├── data-model.md        # Phase 1 output (/speckit.plan command)
