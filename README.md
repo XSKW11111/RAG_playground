@@ -7,6 +7,7 @@ A flexible Retrieval-Augmented Generation (RAG) system built with Python, Flask,
 - **Document Embedding**: Convert text documents into vector embeddings using OpenAI's embedding models
 - **Vector Search**: Fast similarity search using FAISS (Facebook AI Similarity Search)
 - **REST API**: Query the RAG system via a Flask-based HTTP API
+- **Hierarchical Documents**: CustomDocument class supports parent-chunk document structures
 - **Configurable**: Centralized configuration via environment variables
 - **Logging**: Comprehensive logging throughout the application
 - **Input Validation**: Robust validation for API requests
@@ -16,12 +17,16 @@ A flexible Retrieval-Augmented Generation (RAG) system built with Python, Flask,
 
 ```
 RAG_Playground/
+├── models/                  # Data models
+│   ├── __init__.py
+│   └── document.py          # CustomDocument class (hierarchical document structure)
 ├── service/
 │   ├── embedding/           # Embedding model implementations
 │   │   ├── __init__.py
 │   │   └── embedding.py     # OpenAI embedding model
 │   └── resource_manager/    # Resource management utilities
 │       ├── __init__.py
+│       ├── learning_resource_manager.py  # Learning resource manager with document chunking
 │       └── pokemon_resource_manager.py
 ├── utils/
 │   ├── __init__.py
@@ -43,25 +48,32 @@ RAG_Playground/
 ## Installation
 
 1. **Clone the repository**:
+
    ```bash
    git clone <repository-url>
    cd RAG_Playground
    ```
 
-2. **Create a virtual environment**:
+2. **Create a virtual environment and install dependencies**:
+
    ```bash
-   python -m venv .venv
-   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+   uv sync
    ```
 
-3. **Install dependencies**:
+   This will automatically:
+   - Create a virtual environment (`.venv`)
+   - Install all dependencies from `pyproject.toml`
+
+   To activate the virtual environment (optional, since `uv run` handles this automatically):
+
    ```bash
-   pip install -r requirements.txt
+   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
    ```
 
 4. **Set up environment variables**:
 
    Create a `.env` file in the project root:
+
    ```bash
    # WARNING: Replace this with your own API key
    # This is a sample - never commit real API keys to version control
@@ -93,6 +105,13 @@ RAG_Playground/
 1. **Add documents** to the `docs/` directory (supports `.txt` and `.md` files)
 
 2. **Build the FAISS index**:
+
+   ```bash
+   uv run python rag.py
+   ```
+
+   Or if the virtual environment is activated:
+
    ```bash
    python rag.py
    ```
@@ -105,6 +124,12 @@ RAG_Playground/
 ### Starting the API Server
 
 ```bash
+uv run python server.py
+```
+
+Or if the virtual environment is activated:
+
+```bash
 python server.py
 ```
 
@@ -115,14 +140,16 @@ The server will start on `http://127.0.0.1:5000` by default.
 **Endpoint**: `POST /query`
 
 **Request**:
+
 ```json
 {
   "query": "Your search query here",
-  "k": 5  // Optional: number of results (default: 5, max: 20)
+  "k": 5 // Optional: number of results (default: 5, max: 20)
 }
 ```
 
 **Example with curl**:
+
 ```bash
 curl -X POST http://127.0.0.1:5000/query \
   -H "Content-Type: application/json" \
@@ -130,6 +157,7 @@ curl -X POST http://127.0.0.1:5000/query \
 ```
 
 **Example with Python**:
+
 ```python
 import requests
 
@@ -141,7 +169,41 @@ response = requests.post(
 print(response.json())
 ```
 
+### Working with CustomDocument
+
+The `CustomDocument` class provides a hierarchical document structure where parent Documents contain chunk Documents:
+
+```python
+from service.resource_manager.learning_resource_manager import LearningResourceManager
+from models.document import CustomDocument
+
+# Initialize manager
+manager = LearningResourceManager()
+
+# Fetch articles and convert to Documents
+articles = manager.fetch_all(urls=url_list)
+documents = manager.to_documents(articles.items)
+
+# Each document represents one article with all its chunks
+document = documents[0]
+
+# Access document properties
+print(f"Document ID: {document.document_id}")
+print(f"Title: {document.metadata['title']}")
+print(f"Content length: {len(document.raw_content)}")
+
+# Access chunks (each chunk is also a CustomDocument)
+for chunk in document.chunks:
+    print(f"Chunk ID: {chunk.document_id}")
+    print(f"Parent ID: {chunk.parent_document_id}")
+    print(f"Chunk content: {chunk.raw_content[:100]}...")
+
+# Convert to LangChain Document for compatibility
+langchain_doc = document.to_langchain_document()
+```
+
 **Response**:
+
 ```json
 {
   "response": [
@@ -165,21 +227,27 @@ print(response.json())
 
 All configuration is managed in `config.py` and can be overridden with environment variables:
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `OPENAI_API_KEY` | *required* | Your OpenAI API key |
-| `OPENAI_MODEL` | `text-embedding-3-small` | OpenAI embedding model |
-| `EMBEDDING_DIMENSIONS` | `768` | Embedding vector dimensions |
-| `CHUNK_SIZE` | `800` | Text chunk size for processing |
-| `FLASK_DEBUG` | `false` | Enable Flask debug mode |
-| `FLASK_HOST` | `127.0.0.1` | Flask server host |
-| `FLASK_PORT` | `5000` | Flask server port |
-| `DEFAULT_TOP_K` | `5` | Default number of search results |
-| `MAX_TOP_K` | `20` | Maximum allowed search results |
-| `MAX_QUERY_LENGTH` | `2000` | Maximum query string length |
-| `LOG_LEVEL` | `INFO` | Logging level |
+| Variable               | Default                  | Description                      |
+| ---------------------- | ------------------------ | -------------------------------- |
+| `OPENAI_API_KEY`       | _required_               | Your OpenAI API key              |
+| `OPENAI_MODEL`         | `text-embedding-3-small` | OpenAI embedding model           |
+| `EMBEDDING_DIMENSIONS` | `768`                    | Embedding vector dimensions      |
+| `CHUNK_SIZE`           | `800`                    | Text chunk size for processing   |
+| `FLASK_DEBUG`          | `false`                  | Enable Flask debug mode          |
+| `FLASK_HOST`           | `127.0.0.1`              | Flask server host                |
+| `FLASK_PORT`           | `5000`                   | Flask server port                |
+| `DEFAULT_TOP_K`        | `5`                      | Default number of search results |
+| `MAX_TOP_K`            | `20`                     | Maximum allowed search results   |
+| `MAX_QUERY_LENGTH`     | `2000`                   | Maximum query string length      |
+| `LOG_LEVEL`            | `INFO`                   | Logging level                    |
 
 ### Validate Configuration
+
+```bash
+uv run python config.py
+```
+
+Or if the virtual environment is activated:
 
 ```bash
 python config.py
@@ -202,18 +270,32 @@ This will validate your configuration and print a summary.
 
 ```bash
 # Run all tests
-python -m pytest
+uv run pytest
 
 # Run with coverage
-python -m pytest --cov=. --cov-report=html
+uv run pytest --cov=. --cov-report=html
 
 # Run specific test file
-python -m pytest tests/test_embedding.py
+uv run pytest tests/test_embedding.py
+```
+
+Or if the virtual environment is activated:
+
+```bash
+# Run all tests
+pytest
+
+# Run with coverage
+pytest --cov=. --cov-report=html
+
+# Run specific test file
+pytest tests/test_embedding.py
 ```
 
 ### Code Quality
 
 The codebase follows these best practices:
+
 - Type hints for function signatures
 - Comprehensive docstrings
 - Input validation at API boundaries
@@ -238,20 +320,24 @@ The codebase follows these best practices:
 ### Common Issues
 
 **Import Errors**:
+
 - Ensure all `__init__.py` files are present in package directories
 - Verify virtual environment is activated
 
 **API Key Errors**:
+
 - Check `.env` file contains valid `OPENAI_API_KEY`
 - Run `python config.py` to validate configuration
 
 **FAISS Index Not Found**:
-- Run `python rag.py` to build the index first
+
+- Run `uv run python rag.py` to build the index first
 - Check that `index.faiss` exists in project root
 
 **Empty Results**:
+
 - Verify documents exist in `docs/` directory
-- Rebuild index with `python rag.py`
+- Rebuild index with `uv run python rag.py`
 - Check embedding dimensions match between indexing and querying
 
 ## Performance Optimization
@@ -271,8 +357,9 @@ The codebase follows these best practices:
 ## Support
 
 For issues and questions:
+
 1. Check the Troubleshooting section
-2. Review configuration with `python config.py`
+2. Review configuration with `uv run python config.py`
 3. Check logs for detailed error messages
 4. Open an issue on GitHub
 

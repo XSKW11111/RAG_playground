@@ -13,11 +13,12 @@ import xml.etree.ElementTree as ET
 import requests
 from bs4 import BeautifulSoup
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_core.documents import Document
 
 from utils.logger import get_logger
 from utils.fetch_models import FetchError, FetchResult, BatchFetchResult
 from utils.request_util import get_http_error_type
+from utils.errors import NetworkError, ParseError
+from models.document import CustomDocument
 
 logger = get_logger(__name__)
 
@@ -58,24 +59,6 @@ class Article:
 # ============================================================================
 # Exceptions
 # ============================================================================
-
-
-class LearningResourceError(Exception):
-    """Base exception for learning resource manager errors."""
-
-    pass
-
-
-class NetworkError(LearningResourceError):
-    """Raised when a network operation fails."""
-
-    pass
-
-
-class ParseError(LearningResourceError):
-    """Raised when HTML or XML parsing fails."""
-
-    pass
 
 
 # ============================================================================
@@ -330,8 +313,6 @@ class LearningResourceManager:
             return Article(
                 url=url, metadata=metadata, content=content, fetched_at=datetime.now()
             )
-        except ParseError:
-            raise
         except Exception as e:
             raise ParseError(f"Failed to parse HTML: {e}") from e
 
@@ -448,31 +429,54 @@ class LearningResourceManager:
         logger.info(f"Starting batch fetch of {total} pages")
 
         for idx, url in enumerate(urls):
-            # Check for rate limiting
             result = self.fetch_page(url)
 
             if result.success and result.data:
                 articles.append(result.data)
             elif result.error:
-                # Handle rate limiting with backoff
-                if result.error.error_type == "rate_limited":
-                    logger.warning(f"Rate limited for {url}, applying backoff")
+                # Identify transient errors eligible for retry
+                is_transient_error = result.error.error_type == "rate_limited"
 
-                    wait_time = self.request_delay * (2 ** min(idx // 10, 3))
-                    # Exponential backoff
-                    time.sleep(wait_time)
-                    # Retry once
-                    result = self.fetch_page(url)
-                    if result.success and result.data:
-                        articles.append(result.data)
-                    else:
+                if is_transient_error:
+                    logger.warning(
+                        f"Transient error for {url}, applying exponential backoff"
+                    )
+
+                    task_failed = True
+                    # Retry with exponential backoff
+                    for attempt in range(self.max_retries):
+                        # Calculate exponential backoff: base_delay * (2 ^ attempt)
+                        wait_time = self.request_delay * (2**attempt)
+
+                        logger.info(
+                            f"Retrying {url} (attempt {attempt + 1}/{self.max_retries}) "
+                            f"after {wait_time}s delay"
+                        )
+
+                        time.sleep(wait_time)
+                        result = self.fetch_page(url)
+
+                        if result.success and result.data:
+                            articles.append(result.data)
+                            task_failed = False
+                            logger.info(
+                                f"Successfully fetched {url} after {attempt + 1} retries"
+                            )
+                            break
+
+                    if task_failed:
+                        # All retries exhausted
+                        logger.error(
+                            f"Failed to fetch {url} after {self.max_retries} retries"
+                        )
                         failures.append(result.error)
                 else:
+                    # Non-transient error, fail immediately
                     failures.append(result.error)
 
-            # Call progress callback
+            # Progress callback regardless of success/failure
             if progress_callback:
-                progress_callback(idx, total)
+                progress_callback(idx + 1, total)
 
         success_count = len(articles)
         failure_count = len(failures)
@@ -491,9 +495,9 @@ class LearningResourceManager:
 
     def to_documents(
         self, articles: list[Article], chunk_size: int = 800, chunk_overlap: int = 100
-    ) -> list[Document]:
+    ) -> list[CustomDocument]:
         """
-        Convert articles to LangChain Documents with text splitting.
+        Convert articles to CustomDocument instances with hierarchical chunk structure.
 
         Args:
             articles: List of Article objects with clean text content.
@@ -501,9 +505,25 @@ class LearningResourceManager:
             chunk_overlap: Overlap between chunks.
 
         Returns:
-            List of LangChain Document objects ready for embedding.
-            Each document includes metadata: source, title, description, headings, fetched_at.
+            List of CustomDocument instances, one per Article.
+            Each Document contains all its chunks accessible via the chunks property.
+
+        Raises:
+            ValueError: If articles list is empty or invalid.
+            TypeError: If articles contain non-Article objects.
         """
+        if not articles:
+            raise ValueError("articles list cannot be empty")
+
+        if not isinstance(articles, list):
+            raise TypeError("articles must be a list")
+
+        for article in articles:
+            if not isinstance(article, Article):
+                raise TypeError(
+                    f"All articles must be Article instances, got {type(article)}"
+                )
+
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
@@ -513,23 +533,105 @@ class LearningResourceManager:
         documents = []
 
         for article in articles:
-            # Create base metadata
-            metadata = {
-                "source": article.url,
-                "title": article.metadata.title,
-                "description": article.metadata.description,
-                "headings": article.metadata.headings,
-                "fetched_at": article.fetched_at.isoformat(),
-            }
+            try:
+                # Create base metadata (US3: Preserve all article metadata)
+                metadata = {
+                    "source": article.url,
+                    "title": article.metadata.title or "Untitled",
+                    "description": article.metadata.description or "",
+                    "headings": article.metadata.headings or [],
+                    "fetched_at": article.fetched_at.isoformat(),
+                }
 
-            # Split content into chunks
-            chunks = splitter.split_text(article.content)
+                # Validate required metadata fields (US3)
+                required_fields = [
+                    "source",
+                    "title",
+                    "description",
+                    "headings",
+                    "fetched_at",
+                ]
+                for field in required_fields:
+                    if field not in metadata:
+                        raise ValueError(
+                            f"Required metadata field '{field}' is missing"
+                        )
 
-            # Create a Document for each chunk
-            for chunk in chunks:
-                documents.append(Document(page_content=chunk, metadata=metadata.copy()))
+                # Split content into chunks
+                text_chunks = splitter.split_text(article.content)
 
-        logger.info(f"Created {len(documents)} documents")
+                # Handle edge case: empty content or zero chunks
+                if not text_chunks:
+                    # If no chunks produced, create one chunk with the original content
+                    # But skip creating chunks if content is empty
+                    if article.content:
+                        text_chunks = [article.content]
+                    else:
+                        text_chunks = []  # Empty content = no chunks
+
+                # Create parent Document with UUID4 document_id
+                parent_doc = CustomDocument(
+                    document_id=None,  # Will be auto-generated as UUID4
+                    metadata=metadata.copy(),
+                    chunks=[],  # Will be populated with chunk Documents
+                    raw_content=article.content,  # Original article content
+                    parent_document_id=None,  # Parent has no parent
+                )
+
+                # Create chunk Documents
+                chunk_documents = []
+                for chunk_text in text_chunks:
+                    chunk_doc = CustomDocument(
+                        document_id=None,  # Will be auto-generated as UUID4
+                        metadata=metadata.copy(),  # Inherit article metadata
+                        chunks=[],  # Chunks are leaf nodes
+                        raw_content=chunk_text,  # Chunk text
+                        parent_document_id=parent_doc.document_id,  # Reference to parent
+                    )
+                    chunk_documents.append(chunk_doc)
+
+                # Add chunks to parent Document
+                parent_doc.set_chunks(chunk_documents)
+
+
+                # Validate chunks list contains only CustomDocument instances (US2)
+                for chunk in chunk_documents:
+                    if not isinstance(chunk, CustomDocument):
+                        raise TypeError(
+                            f"All chunks must be CustomDocument instances, got {type(chunk)}"
+                        )
+                    # Validate chunk parent_document_id references valid parent (US2)
+                    if chunk.parent_document_id != parent_doc.document_id:
+                        raise ValueError(
+                            f"Chunk parent_document_id {chunk.parent_document_id} "
+                            f"does not match parent document_id {parent_doc.document_id}"
+                        )
+
+                documents.append(parent_doc)
+
+                logger.debug(
+                    f"Chunk access validation passed for article {article.url}: "
+                    f"{len(chunk_documents)} chunks with valid parent references"
+                )
+
+                logger.debug(
+                    f"Created Document for article {article.url}: "
+                    f"id={parent_doc.document_id}, chunks={len(chunk_documents)}"
+                )
+                logger.debug(
+                    f"Metadata preserved for article {article.url}: "
+                    f"source={metadata['source']}, title={metadata['title']}, "
+                    f"chunks={len(chunk_documents)} chunks with inherited metadata"
+                )
+
+            except Exception as e:
+                logger.error(f"Error creating Document for article {article.url}: {e}")
+                raise
+
+        logger.info(
+            f"Created {len(documents)} Documents from {len(articles)} articles "
+            f"(total chunks: {sum(len(doc.chunks) for doc in documents)})"
+        )
         return documents
 
 

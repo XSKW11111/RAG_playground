@@ -3,9 +3,11 @@
 **Branch**: `[feat|fix|chore]/[feature-name]` | **Date**: [DATE] | **Spec**: [link]
 **Input**: Feature specification from `/specs/[###-feature-name]/spec.md`
 
-**Note**: Branch name MUST follow constitution convention: `feat/` for new features, `fix/` for bug fixes, `chore/` for maintenance tasks.
+**Note**: Branch name MUST follow constitution convention: `feat/` for new features, `fix/` for bug fixes, `chore/` for maintenance tasks. Branch names MUST NOT include numbers or numeric prefixes (unless user explicitly requests to "stay in current branch").
 
 **Note**: This template is filled in by the `/speckit.plan` command. See `.specify/templates/commands/plan.md` for the execution workflow.
+
+**Note**: Per constitution, implementation plans MUST include code snippets illustrating key implementation patterns. Add code snippets in relevant sections below (e.g., Technical Context, Design sections, or a dedicated "Implementation Patterns" section).
 
 ## Summary
 
@@ -31,11 +33,11 @@
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
 [Gates determined based on constitution file]
 
-**Branch Naming**: Verify branch follows `feat|fix|chore` convention per constitution.
+**Branch Naming**: Verify branch follows `feat|fix|chore` convention per constitution. Branch name MUST NOT include numbers or numeric prefixes (unless user explicitly requests to "stay in current branch").
 
 ## Project Structure
 
@@ -52,6 +54,7 @@ specs/[###-feature]/
 ```
 
 ### Source Code (repository root)
+
 <!--
   ACTION REQUIRED: Replace the placeholder tree below with the concrete layout
   for this feature. Delete unused options and expand the chosen structure with
@@ -98,11 +101,26 @@ ios/ or android/
 **Structure Decision**: [Document the selected structure and reference the real
 directories captured above]
 
+## Implementation Patterns
+
+<!--
+  ACTION REQUIRED: Include code snippets that illustrate key implementation approaches.
+  Code snippets MUST be concrete and executable (not pseudocode unless justified).
+  Examples:
+  - Data structure definitions
+  - Algorithm implementations
+  - API endpoint signatures
+  - Configuration patterns
+  - Error handling patterns
+-->
+
+[Add code snippets here that demonstrate the planned implementation approach]
+
 ## Complexity Tracking
 
 > **Fill ONLY if Constitution Check has violations that must be justified**
 
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|-----------|------------|-------------------------------------|
-| [e.g., 4th project] | [current need] | [why 3 projects insufficient] |
-| [e.g., Repository pattern] | [specific problem] | [why direct DB access insufficient] |
+| Violation                  | Why Needed         | Simpler Alternative Rejected Because |
+| -------------------------- | ------------------ | ------------------------------------ |
+| [e.g., 4th project]        | [current need]     | [why 3 projects insufficient]        |
+| [e.g., Repository pattern] | [specific problem] | [why direct DB access insufficient]  |
