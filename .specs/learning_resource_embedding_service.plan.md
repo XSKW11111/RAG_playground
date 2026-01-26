@@ -214,7 +214,7 @@ def build_learning_resource_index(
             embeddings_list.append(embedding)
             if (i + 1) % 50 == 0:
                 logger.debug(f"Embedded {i + 1}/{len(all_chunks)} chunks")
-        embeddings = np.array(embeddings_list)
+        embeddings = np.array(embeddings_list, dtype=np.float32)
 
         # Save to cache
         try:
@@ -231,8 +231,12 @@ def build_learning_resource_index(
     dim = embeddings[0].shape[0]
     self.index = faiss.IndexHNSWFlat(dim, config.FAISS_HNSW_M)
 
+    # Ensure float32 dtype for FAISS compatibility
+    if embeddings.dtype != np.float32:
+        embeddings = embeddings.astype(np.float32)
+
     for i, (embedding, chunk) in enumerate(zip(embeddings, all_chunks)):
-        self.index.add(embedding.reshape(1, dim))
+        self.index.add(embedding.reshape(1, -1))
         self.chunk_index_map[i] = chunk.document_id
 
     if progress_callback:
@@ -270,6 +274,7 @@ def build_learning_resource_index(
 4. **Caching validation**: Checks cache size matches chunk count
 5. **Progress reporting**: Calls callback at each stage with (stage, current, total)
 6. **Error handling**: ValueError if no articles fetched, passes through NetworkError from sitemap
+7. **FAISS dtype requirement**: Embeddings must be `float32` for FAISS compatibility - explicitly set dtype when creating array
 
 ---
 

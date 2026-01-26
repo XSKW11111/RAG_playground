@@ -42,7 +42,7 @@ def build_learning_resource_index(
     self,
     urls: list[str] | None = None,
     save_embeddings_path: str = "learning_resource_embeddings.npy",
-    chunk_size: int = 800,
+    chunk_size: int | None = None,
     chunk_overlap: int = 100,
     progress_callback: Callable[[str, int, int], None] | None = None,
 ) -> dict:
@@ -51,7 +51,7 @@ def build_learning_resource_index(
 **Parameters:**
 - `urls`: Optional list of URLs to fetch. If None, fetches from sitemap
 - `save_embeddings_path`: Path for caching embeddings (relative to `config.EMBEDDINGS_DIR`)
-- `chunk_size`: Maximum characters per chunk (default: 800 from config.CHUNK_SIZE)
+- `chunk_size`: Maximum characters per chunk. If None, uses `config.CHUNK_SIZE` (default: 800)
 - `chunk_overlap`: Overlap between chunks (default: 100)
 - `progress_callback`: Optional callback for progress updates with signature `(stage: str, current: int, total: int)`
 
@@ -87,6 +87,7 @@ The function orchestrates these stages in sequence:
 
 4. **Index Building Stage**: Create FAISS index
    - Create `IndexHNSWFlat(dim, config.FAISS_HNSW_M)`
+   - **Important**: Ensure embeddings are `dtype=np.float32` (FAISS requirement)
    - Add all chunk embeddings to index
    - Store mapping from FAISS index to chunk document IDs
 
@@ -249,7 +250,8 @@ def build_learning_resource_index(
                 progress_callback("embed", i + 1, len(all_chunks))
             embedding = self.embedding_model.embed(chunk.raw_content)
             embeddings.append(embedding)
-        embeddings = np.array(embeddings)
+        # FAISS requires float32 dtype
+        embeddings = np.array(embeddings, dtype=np.float32)
 
         # Save to cache
         self.embedding_model.save_embeddings(embeddings, str(embeddings_full_path))
@@ -410,6 +412,16 @@ for r in results:
 5. **AC5**: Query returns relevant chunks with correct metadata
 6. **AC6**: Parent documents can be retrieved from chunk results
 7. **AC7**: All existing `rag.py` functionality continues to work unchanged
+
+## Known Limitations
+
+1. **Cache invalidation is count-based only**: The embedding cache is invalidated only when the number of chunks changes. If content changes but chunk count stays the same, stale cached embeddings will be used.
+   - Workaround: Delete the cache file manually or use a different `save_embeddings_path`
+   - Future enhancement: Consider adding content hashing for cache validation
+
+2. **In-memory metadata stores**: `chunks_store` and `parent_store` are in-memory only. After restarting the application, the FAISS index can be loaded but `query_learning_resources()` will fail because the stores are empty.
+   - Workaround: Re-run `build_learning_resource_index()` after restart
+   - Future enhancement: Add `save_metadata()` / `load_metadata()` methods
 
 ## Open Questions
 

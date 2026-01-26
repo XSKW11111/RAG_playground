@@ -27,9 +27,10 @@ This document contains the implementation tasks for the Learning Resource Embedd
 | T12 | Write test for query_learning_resources success | `tests/test_rag.py` | Medium | T4 | 45 |
 | T13 | Write test for query without index | `tests/test_rag.py` | Medium | T4 | 20 |
 | T14 | Write test for sitemap fetch | `tests/test_rag.py` | Low | T3 | 35 |
-| T15 | Run all tests and verify | - | High | T5-T14 | - |
+| T15 | Run all tests and verify | - | High | T5-T14, T16 | - |
+| T16 | Write test for parent document retrieval | `tests/test_rag.py` | Medium | T3 | 30 |
 
-**Total Estimated LoC**: ~456
+**Total Estimated LoC**: ~486
 
 ---
 
@@ -120,6 +121,7 @@ def build_learning_resource_index(
 7. Call `progress_callback` at each stage transition
 8. Return statistics dict with `total_documents`, `total_chunks`, `total_vectors`, `failures`, `embeddings_cached`
 9. Raise `ValueError` if no articles fetched
+10. **CRITICAL**: Use `dtype=np.float32` when creating embedding arrays (FAISS requirement)
 
 **Acceptance Criteria**:
 - [ ] Method builds FAISS index from URLs
@@ -205,11 +207,15 @@ Test that `build_learning_resource_index()` successfully completes all stages.
 - Verify return dict has correct keys and values
 - Verify FAISS index has correct number of vectors
 - Verify stores are populated
+- **Verify parent_store is populated correctly**
+- **Verify chunks have valid parent_document_id references**
 
 **Acceptance Criteria**:
 - [ ] Test passes with mocked dependencies
 - [ ] Verifies return statistics are correct
 - [ ] Verifies index built with correct vector count
+- [ ] Verifies parent_store contains parent documents
+- [ ] Verifies chunk.parent_document_id exists in parent_store
 
 ---
 
@@ -395,10 +401,58 @@ Test that sitemap is fetched when `urls=None`.
 
 ---
 
+### T16: Write test for parent document retrieval
+
+**File**: `tests/test_rag.py`
+**Location**: `TestRAGLearningResources` class
+**Priority**: Medium
+**Dependencies**: T3
+
+**Description**:
+Test that parent documents can be retrieved from chunks via `parent_document_id`.
+
+**Test requirements**:
+- Build index with test documents (using mocks)
+- Get a chunk from `chunks_store`
+- Retrieve parent using `chunk.parent_document_id` from `parent_store`
+- Verify parent document content and metadata match expected values
+
+**Test case**:
+```python
+def test_parent_document_retrieval(self):
+    """Test that parent documents can be retrieved from chunks."""
+    # Build index with mocked data
+    # ...
+
+    # Get any chunk from chunks_store
+    chunk_id = list(rag.chunks_store.keys())[0]
+    chunk = rag.chunks_store[chunk_id]
+
+    # Verify chunk has parent_document_id
+    assert chunk.parent_document_id is not None
+
+    # Retrieve parent from parent_store
+    parent = rag.parent_store.get(chunk.parent_document_id)
+
+    # Verify parent exists and has expected properties
+    assert parent is not None
+    assert parent.document_id == chunk.parent_document_id
+    assert chunk in parent.chunks
+    assert parent.metadata.get("source") is not None
+```
+
+**Acceptance Criteria**:
+- [ ] Test passes
+- [ ] Confirms parent can be retrieved via parent_document_id
+- [ ] Confirms parent contains the chunk in its chunks list
+- [ ] Confirms parent has expected metadata
+
+---
+
 ### T15: Run all tests and verify
 
 **Priority**: High
-**Dependencies**: T5-T14
+**Dependencies**: T5-T14, T16
 
 **Description**:
 Run the full test suite and verify all tests pass.
@@ -437,14 +491,15 @@ pytest tests/test_rag.py --cov=rag --cov-report=term-missing
 9. T9: Test partial failures
 10. T10: Test all failures
 
-**Phase 4: Additional Tests** (T11, T12, T13, T14)
+**Phase 4: Additional Tests** (T11, T12, T13, T14, T16)
 11. T11: Test progress callback
 12. T12: Test query success
 13. T13: Test query without index
 14. T14: Test sitemap fetch
+15. T16: Test parent document retrieval
 
 **Phase 5: Verification** (T15)
-15. T15: Run all tests
+16. T15: Run all tests
 
 ---
 
@@ -457,6 +512,8 @@ After completing all tasks:
 - [ ] `build_learning_resource_index()` completes successfully with test data
 - [ ] Embedding caching works (second run loads from cache)
 - [ ] `query_learning_resources()` returns enriched results
+- [ ] Parent documents can be retrieved from chunks via `parent_document_id`
+- [ ] Embeddings are created with `dtype=np.float32` for FAISS compatibility
 - [ ] All existing tests pass (no regressions)
 - [ ] All new tests pass
 - [ ] Code follows existing patterns in the codebase
