@@ -8,8 +8,6 @@ import config
 from service.embedding.embedding import EmbeddingModel, OpenAIEmbeddingModel
 from service.resource_manager.learning_resource_manager import LearningResourceManager
 from models.document import CustomDocument
-from utils.fetch_models import FetchError
-from utils.errors import NetworkError
 from utils.logger import get_logger
 
 logger = get_logger(__name__)

@@ -521,7 +521,6 @@ class TestRAGLearningResources(unittest.TestCase):
         """Test that embeddings are loaded from cache when available."""
         from pathlib import Path
         from utils.fetch_models import BatchFetchResult
-        from models.document import CustomDocument
 
         mock_embed_config.OPENAI_API_KEY = "test-key"
         mock_embed_config.EMBEDDING_DIMENSIONS = 128
@@ -644,7 +643,6 @@ class TestRAGLearningResources(unittest.TestCase):
         """Test pipeline continues with partial fetch failures."""
         from pathlib import Path
         from utils.fetch_models import BatchFetchResult, FetchError
-        from models.document import CustomDocument
 
         mock_embed_config.OPENAI_API_KEY = "test-key"
         mock_embed_config.EMBEDDING_DIMENSIONS = 128
@@ -753,7 +751,6 @@ class TestRAGLearningResources(unittest.TestCase):
         """Test progress callback is called for each stage."""
         from pathlib import Path
         from utils.fetch_models import BatchFetchResult
-        from models.document import CustomDocument
 
         mock_embed_config.OPENAI_API_KEY = "test-key"
         mock_embed_config.EMBEDDING_DIMENSIONS = 128
@@ -824,7 +821,6 @@ class TestRAGLearningResources(unittest.TestCase):
         """Test querying returns enriched results."""
         from pathlib import Path
         from utils.fetch_models import BatchFetchResult
-        from models.document import CustomDocument
 
         mock_embed_config.OPENAI_API_KEY = "test-key"
         mock_embed_config.EMBEDDING_DIMENSIONS = 128
@@ -989,7 +985,6 @@ class TestRAGLearningResources(unittest.TestCase):
         """Test that parent documents can be retrieved from chunks."""
         from pathlib import Path
         from utils.fetch_models import BatchFetchResult
-        from models.document import CustomDocument
 
         mock_embed_config.OPENAI_API_KEY = "test-key"
         mock_embed_config.EMBEDDING_DIMENSIONS = 128
@@ -1004,7 +999,6 @@ class TestRAGLearningResources(unittest.TestCase):
             "http://test.com/article", "Parent Title",
             ["Chunk content here"]
         )
-        expected_chunk = parent.chunks[0]
 
         # Mock manager
         mock_manager = Mock()
