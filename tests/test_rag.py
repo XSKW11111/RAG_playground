@@ -8,6 +8,7 @@ import os
 import faiss
 
 from rag import RAG
+from models.document import CustomDocument
 from service.embedding.embedding import OpenAIEmbeddingModel
 
 
@@ -308,6 +309,119 @@ class TestRAG(unittest.TestCase):
         # Verify each call used correct dimensions
         for call in mock_client.embeddings.create.call_args_list:
             self.assertEqual(call.kwargs['dimensions'], 128)
+
+    @patch("rag.config")
+    @patch("service.embedding.embedding.OpenAI")
+    @patch("service.embedding.embedding.config")
+    def test_build_index_from_documents_and_query_with_metadata(
+        self, mock_embedding_config, mock_openai, mock_rag_config
+    ):
+        """Test building index from documents and querying with metadata context."""
+        from pathlib import Path
+
+        mock_embedding_config.OPENAI_API_KEY = "test-key"
+        mock_embedding_config.EMBEDDING_DIMENSIONS = 128
+
+        mock_rag_config.EMBEDDINGS_DIR = Path(self.temp_dir)
+        mock_rag_config.FAISS_HNSW_M = 32
+        mock_rag_config.RAG_DATASET_NAME = "test_dataset"
+
+        mock_embedding = np.random.random(128).tolist()
+        mock_response = Mock()
+        mock_response.data = [Mock(embedding=mock_embedding)]
+        mock_client = Mock()
+        mock_client.embeddings.create.return_value = mock_response
+        mock_openai.return_value = mock_client
+
+        embedding_model = OpenAIEmbeddingModel()
+
+        parent_doc = CustomDocument(
+            metadata={"source": "https://example.com/page", "title": "Example Page"},
+            raw_content="Parent content",
+            parent_document_id=None,
+        )
+        chunk_1 = CustomDocument(
+            metadata={"source": "https://example.com/page", "title": "Example Page"},
+            raw_content="Chunk one content",
+            parent_document_id=parent_doc.document_id,
+        )
+        chunk_2 = CustomDocument(
+            metadata={"source": "https://example.com/page", "title": "Example Page"},
+            raw_content="Chunk two content",
+            parent_document_id=parent_doc.document_id,
+        )
+        parent_doc.set_chunks([chunk_1, chunk_2])
+
+        index_path = os.path.join(self.temp_dir, "docs.faiss")
+        metadata_path = os.path.join(self.temp_dir, "docs.metadata.json")
+        rag = RAG(embedding_model, index_path, metadata_path=metadata_path)
+
+        summary = rag.build_index_from_documents([parent_doc], dataset_name="test_dataset")
+        rag.save_index(index_path)
+
+        self.assertEqual(summary["document_count"], 1)
+        self.assertEqual(summary["chunk_count"], 2)
+        self.assertEqual(rag.index.ntotal, 2)
+        self.assertTrue(os.path.exists(metadata_path))
+
+        results = rag.query("example query", k=1)
+        self.assertEqual(len(results), 1)
+        self.assertIn("distance", results[0])
+        self.assertIn("index", results[0])
+        self.assertEqual(results[0]["source"], "https://example.com/page")
+        self.assertIn("content", results[0])
+
+    @patch("rag.config")
+    @patch("service.embedding.embedding.OpenAI")
+    @patch("service.embedding.embedding.config")
+    def test_query_loads_metadata_from_disk(
+        self, mock_embedding_config, mock_openai, mock_rag_config
+    ):
+        """Test query auto-loads metadata when available on disk."""
+        from pathlib import Path
+
+        mock_embedding_config.OPENAI_API_KEY = "test-key"
+        mock_embedding_config.EMBEDDING_DIMENSIONS = 128
+
+        mock_rag_config.EMBEDDINGS_DIR = Path(self.temp_dir)
+        mock_rag_config.FAISS_HNSW_M = 32
+        mock_rag_config.RAG_DATASET_NAME = "test_dataset"
+
+        mock_embedding = np.random.random(128).tolist()
+        mock_response = Mock()
+        mock_response.data = [Mock(embedding=mock_embedding)]
+        mock_client = Mock()
+        mock_client.embeddings.create.return_value = mock_response
+        mock_openai.return_value = mock_client
+
+        embedding_model = OpenAIEmbeddingModel()
+
+        parent_doc = CustomDocument(
+            metadata={"source": "https://example.com/page", "title": "Example Page"},
+            raw_content="Parent content",
+            parent_document_id=None,
+        )
+        chunk_doc = CustomDocument(
+            metadata={"source": "https://example.com/page", "title": "Example Page"},
+            raw_content="Chunk content",
+            parent_document_id=parent_doc.document_id,
+        )
+        parent_doc.set_chunks([chunk_doc])
+
+        index_path = os.path.join(self.temp_dir, "persisted.faiss")
+        metadata_path = os.path.join(self.temp_dir, "persisted.metadata.json")
+
+        builder = RAG(embedding_model, index_path, metadata_path=metadata_path)
+        builder.build_index_from_documents([parent_doc], dataset_name="test_dataset")
+        builder.save_index(index_path)
+
+        # New RAG instance should load metadata lazily during query
+        query_rag = RAG(embedding_model, index_path, metadata_path=metadata_path)
+        results = query_rag.query("example query", k=1)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["source"], "https://example.com/page")
+        self.assertIn("content", results[0])
 
 
 if __name__ == '__main__':

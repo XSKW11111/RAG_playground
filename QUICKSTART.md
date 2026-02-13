@@ -29,14 +29,21 @@ OPENAI_API_KEY=your_actual_api_key_here
 ## 3. Build the Index
 
 ```bash
-# Build FAISS index from documents in docs/
+# Build FAISS index from all Effect House Learn sitemap pages
 python rag.py
 ```
 
 This will:
-- Read all `.txt` files from the `docs/` directory
+- Fetch URLs from `https://effecthouse.tiktok.com/learn/sitemap.xml`
+- Download and parse HTML pages under `/learn/`
 - Generate embeddings (cached in `embeddings/`)
-- Create `index.faiss` file
+- Create `index.faiss` and `index_metadata.json`
+
+Legacy local-file mode:
+
+```bash
+python rag.py --input-path ./docs/your_file.txt
+```
 
 ## 4. Start the Server
 

@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Callable
 import time
 import xml.etree.ElementTree as ET
+from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
@@ -57,6 +58,33 @@ class LearningResourceManager:
         self.timeout = timeout
         self.max_retries = max_retries
 
+    def _sitemap_candidates(self) -> list[str]:
+        """
+        Return ordered candidate sitemap URLs.
+
+        This handles common typos such as `/learns/sitemap.xml` by automatically
+        trying `/learn/sitemap.xml` as a fallback.
+        """
+        candidates = [self.sitemap_url]
+
+        if "/learns/" in self.sitemap_url:
+            candidates.append(self.sitemap_url.replace("/learns/", "/learn/"))
+        elif "/learn/" in self.sitemap_url:
+            candidates.append(self.sitemap_url.replace("/learn/", "/learns/"))
+
+        # Deduplicate while preserving order
+        unique_candidates: list[str] = []
+        for candidate in candidates:
+            if candidate not in unique_candidates:
+                unique_candidates.append(candidate)
+
+        return unique_candidates
+
+    @staticmethod
+    def _strip_namespace(tag: str) -> str:
+        """Return XML tag name without namespace prefix."""
+        return tag.split("}", 1)[-1] if "}" in tag else tag
+
     def _parse_sitemap_xml(self, xml_content: str) -> list[PageUrl]:
         """
         Parse sitemap XML and extract PageUrl objects.
@@ -72,12 +100,25 @@ class LearningResourceManager:
         """
         try:
             root = ET.fromstring(xml_content)
-            # Handle namespace
-            namespace = {"ns": "http://www.sitemaps.org/schemas/sitemap/0.9"}
             urls = []
 
-            for url_elem in root.findall(".//ns:url", namespace):
-                loc_elem = url_elem.find("ns:loc", namespace)
+            for url_elem in root.iter():
+                if self._strip_namespace(url_elem.tag) != "url":
+                    continue
+
+                loc_elem = None
+                changefreq_elem = None
+                priority_elem = None
+
+                for child in list(url_elem):
+                    child_tag = self._strip_namespace(child.tag)
+                    if child_tag == "loc":
+                        loc_elem = child
+                    elif child_tag == "changefreq":
+                        changefreq_elem = child
+                    elif child_tag == "priority":
+                        priority_elem = child
+
                 if loc_elem is None:
                     continue
 
@@ -86,21 +127,18 @@ class LearningResourceManager:
                     continue
 
                 # Extract path from URL
-                from urllib.parse import urlparse
-
                 parsed = urlparse(url)
                 path = parsed.path
-
-                # Extract optional fields
-                changefreq_elem = url_elem.find("ns:changefreq", namespace)
-                priority_elem = url_elem.find("ns:priority", namespace)
 
                 changefreq = (
                     changefreq_elem.text if changefreq_elem is not None else "weekly"
                 )
-                priority = (
-                    float(priority_elem.text) if priority_elem is not None else 0.5
-                )
+                try:
+                    priority = (
+                        float(priority_elem.text) if priority_elem is not None else 0.5
+                    )
+                except (TypeError, ValueError):
+                    priority = 0.5
 
                 urls.append(
                     PageUrl(
@@ -130,43 +168,70 @@ class LearningResourceManager:
         """
         last_exception = None
         delay = self.request_delay
+        sitemap_candidates = self._sitemap_candidates()
 
-        for attempt in range(self.max_retries + 1):
-            try:
-                logger.info(
-                    f"Fetching sitemap from {self.sitemap_url} (attempt {attempt + 1})"
-                )
-                response = requests.get(self.sitemap_url, timeout=self.timeout)
-                response.raise_for_status()
-
-                urls = self._parse_sitemap_xml(response.text)
-                logger.info(f"Successfully parsed {len(urls)} URLs from sitemap")
-                return urls
-
-            except requests.exceptions.RequestException as e:
-                last_exception = e
-                if attempt < self.max_retries:
-                    wait_time = delay * (2**attempt)  # Exponential backoff
-                    logger.warning(
-                        f"Sitemap fetch failed (attempt {attempt + 1}/{self.max_retries + 1}): {e}. "
-                        f"Retrying in {wait_time:.2f}s..."
+        for sitemap_idx, sitemap_url in enumerate(sitemap_candidates):
+            for attempt in range(self.max_retries + 1):
+                try:
+                    logger.info(
+                        f"Fetching sitemap from {sitemap_url} (attempt {attempt + 1})"
                     )
-                    time.sleep(wait_time)
-                else:
-                    logger.error(
-                        f"Failed to fetch sitemap after {self.max_retries + 1} attempts: {e}"
+                    response = requests.get(sitemap_url, timeout=self.timeout)
+                    response.raise_for_status()
+
+                    urls = self._parse_sitemap_xml(response.text)
+                    if sitemap_url != self.sitemap_url:
+                        logger.info(
+                            f"Primary sitemap failed. Using fallback sitemap URL: {sitemap_url}"
+                        )
+                    logger.info(f"Successfully parsed {len(urls)} URLs from sitemap")
+                    return urls
+
+                except requests.exceptions.RequestException as e:
+                    last_exception = e
+                    status_code = (
+                        e.response.status_code
+                        if hasattr(e, "response") and e.response is not None
+                        else None
                     )
-                    raise NetworkError(f"Failed to fetch sitemap: {e}") from e
-            except ParseError as e:
-                # Don't retry on parse errors
-                logger.error(f"Failed to parse sitemap XML: {e}")
-                raise
+
+                    # When a sitemap URL is missing, try alternate candidate immediately.
+                    has_fallback = sitemap_idx < len(sitemap_candidates) - 1
+                    if status_code == 404 and has_fallback:
+                        logger.warning(
+                            f"Sitemap {sitemap_url} returned 404. "
+                            "Trying alternate sitemap URL."
+                        )
+                        break
+
+                    if attempt < self.max_retries:
+                        wait_time = delay * (2**attempt)  # Exponential backoff
+                        logger.warning(
+                            f"Sitemap fetch failed (attempt {attempt + 1}/{self.max_retries + 1}): {e}. "
+                            f"Retrying in {wait_time:.2f}s..."
+                        )
+                        time.sleep(wait_time)
+                    else:
+                        logger.error(
+                            f"Failed to fetch sitemap after {self.max_retries + 1} attempts: {e}"
+                        )
+
+                except ParseError as e:
+                    last_exception = e
+                    has_fallback = sitemap_idx < len(sitemap_candidates) - 1
+                    if has_fallback:
+                        logger.warning(
+                            f"Failed to parse sitemap from {sitemap_url}: {e}. "
+                            "Trying alternate sitemap URL."
+                        )
+                        break
+
+                    logger.error(f"Failed to parse sitemap XML: {e}")
+                    raise
 
         # Should never reach here, but just in case
         if last_exception:
-            raise NetworkError(
-                f"Failed to fetch sitemap: {last_exception}"
-            ) from last_exception
+            raise NetworkError(f"Failed to fetch sitemap: {last_exception}") from last_exception
 
     def _extract_metadata(self, soup: BeautifulSoup) -> ArticleMetadata:
         """
@@ -383,11 +448,15 @@ class LearningResourceManager:
             BatchFetchResult with all articles and any failures.
 
         Raises:
-            NetworkError: Only if sitemap fetch fails and urls not provided.
+            NetworkError: If sitemap fetch fails and urls not provided.
         """
         # Get URLs from sitemap if not provided
         if urls is None:
-            raise ValueError("urls must be provided")
+            page_urls = self.fetch_sitemap()
+            urls = [page_url.url for page_url in page_urls]
+            logger.info(
+                f"No URLs provided. Loaded {len(urls)} URLs from sitemap automatically."
+            )
 
         total = len(urls)
         articles = []

@@ -7,6 +7,7 @@ A flexible Retrieval-Augmented Generation (RAG) system built with Python, Flask,
 - **Document Embedding**: Convert text documents into vector embeddings using OpenAI's embedding models
 - **Vector Search**: Fast similarity search using FAISS (Facebook AI Similarity Search)
 - **REST API**: Query the RAG system via a Flask-based HTTP API
+- **Effect House Learn Crawler**: Fetch and index all docs pages directly from sitemap
 - **Hierarchical Documents**: CustomDocument class supports parent-chunk document structures
 - **Configurable**: Centralized configuration via environment variables
 - **Logging**: Comprehensive logging throughout the application
@@ -102,9 +103,9 @@ RAG_Playground/
 
 ### Building the Index
 
-1. **Add documents** to the `docs/` directory (supports `.txt` and `.md` files)
+#### Effect House Learn (default mode)
 
-2. **Build the FAISS index**:
+Build from all pages listed in the sitemap:
 
    ```bash
    uv run python rag.py
@@ -117,9 +118,28 @@ RAG_Playground/
    ```
 
    This will:
-   - Read documents from `docs/`
-   - Generate embeddings (cached in `embeddings/`)
-   - Build a FAISS index (`index.faiss`)
+   - Fetch all URLs from `https://effecthouse.tiktok.com/learn/sitemap.xml`
+   - Download and parse HTML pages under `/learn/`
+   - Chunk, embed, and index content into `index.faiss`
+   - Save retrieval metadata to `index_metadata.json`
+
+#### Legacy local-file mode
+
+To build from a local text file instead of sitemap crawling:
+
+```bash
+python rag.py --input-path ./docs/your_file.txt
+```
+
+#### Useful options
+
+```bash
+# Limit crawl size while testing
+python rag.py --max-pages 50
+
+# Build + run a query
+python rag.py --query "How do I start with Effect House?" --top-k 5
+```
 
 ### Starting the API Server
 
@@ -233,6 +253,13 @@ All configuration is managed in `config.py` and can be overridden with environme
 | `OPENAI_MODEL`         | `text-embedding-3-small` | OpenAI embedding model           |
 | `EMBEDDING_DIMENSIONS` | `768`                    | Embedding vector dimensions      |
 | `CHUNK_SIZE`           | `800`                    | Text chunk size for processing   |
+| `CHUNK_OVERLAP`        | `100`                    | Text overlap between chunks      |
+| `EFFECTHOUSE_SITEMAP_URL` | `https://effecthouse.tiktok.com/learn/sitemap.xml` | Sitemap used for crawling |
+| `FETCH_REQUEST_DELAY`  | `0.5`                    | Delay between crawl requests (s) |
+| `FETCH_TIMEOUT`        | `30`                     | Crawl request timeout (s)        |
+| `FETCH_MAX_RETRIES`    | `3`                      | Max retries for fetch failures   |
+| `RAG_DATASET_NAME`     | `effecthouse_learn`      | Embedding cache subdirectory     |
+| `RAG_METADATA_FILE`    | `index_metadata.json`    | Retrieval metadata output file   |
 | `FLASK_DEBUG`          | `false`                  | Enable Flask debug mode          |
 | `FLASK_HOST`           | `127.0.0.1`              | Flask server host                |
 | `FLASK_PORT`           | `5000`                   | Flask server port                |
