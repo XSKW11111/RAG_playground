@@ -7,7 +7,11 @@ app = Flask(__name__)
 
 # Initialize RAG system
 embedding_model = OpenAIEmbeddingModel()
-rag_system = RAG(embedding_model, "./index.faiss")
+rag_system = RAG(
+    embedding_model,
+    str(config.INDEX_PATH),
+    metadata_path=str(config.RAG_METADATA_PATH),
+)
 
 
 @app.route("/query", methods=["POST"])

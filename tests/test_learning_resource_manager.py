@@ -95,6 +95,45 @@ class TestLearningResourceManager(unittest.TestCase):
         with self.assertRaises(ParseError):
             self.manager.fetch_sitemap()
 
+    @patch("service.resource_manager.learning_resource_manager.requests.get")
+    def test_fetch_sitemap_fallback_from_learns_url(self, mock_get):
+        """Test fetch_sitemap fallback from /learns/ to /learn/ URL."""
+        manager = LearningResourceManager(
+            sitemap_url="https://effecthouse.tiktok.com/learns/sitemap.xml",
+            request_delay=0.1,
+            timeout=5,
+            max_retries=0,
+        )
+
+        # First sitemap URL returns 404
+        not_found_response = Mock()
+        not_found_response.status_code = 404
+        http_error = requests.exceptions.HTTPError("404 Not Found")
+        http_error.response = not_found_response
+        not_found_response.raise_for_status.side_effect = http_error
+
+        # Fallback sitemap URL succeeds
+        success_response = Mock()
+        success_response.status_code = 200
+        success_response.text = """<?xml version="1.0" encoding="UTF-8"?>
+        <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+            <url>
+                <loc>https://effecthouse.tiktok.com/learn/guides/getting-started</loc>
+            </url>
+        </urlset>"""
+
+        mock_get.side_effect = [not_found_response, success_response]
+
+        result = manager.fetch_sitemap()
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(
+            result[0].url, "https://effecthouse.tiktok.com/learn/guides/getting-started"
+        )
+        called_urls = [call.args[0] for call in mock_get.call_args_list]
+        self.assertEqual(called_urls[0], "https://effecthouse.tiktok.com/learns/sitemap.xml")
+        self.assertEqual(called_urls[1], "https://effecthouse.tiktok.com/learn/sitemap.xml")
+
     # ========================================================================
     # User Story 2: Fetch Individual Article Content
     # ========================================================================
@@ -326,6 +365,55 @@ class TestLearningResourceManager(unittest.TestCase):
         self.assertGreater(len(callback_calls), 0)
         # Last call should be (total, total)
         self.assertEqual(callback_calls[-1], (2, 2))
+
+    def test_fetch_all_without_urls_uses_sitemap(self):
+        """Test fetch_all automatically loads URLs from sitemap when urls=None."""
+        page_urls = [
+            PageUrl(
+                url="https://example.com/page1",
+                path="/page1",
+                changefreq="weekly",
+                priority=0.5,
+            ),
+            PageUrl(
+                url="https://example.com/page2",
+                path="/page2",
+                changefreq="weekly",
+                priority=0.5,
+            ),
+        ]
+
+        article1 = Article(
+            url="https://example.com/page1",
+            metadata=ArticleMetadata(title="Page 1", description="", headings=[]),
+            content="Content 1",
+            fetched_at=datetime.now(),
+        )
+        article2 = Article(
+            url="https://example.com/page2",
+            metadata=ArticleMetadata(title="Page 2", description="", headings=[]),
+            content="Content 2",
+            fetched_at=datetime.now(),
+        )
+
+        with (
+            patch.object(self.manager, "fetch_sitemap", return_value=page_urls) as mock_sitemap,
+            patch.object(
+                self.manager,
+                "fetch_page",
+                side_effect=[
+                    FetchResult(success=True, data=article1),
+                    FetchResult(success=True, data=article2),
+                ],
+            ),
+        ):
+            result = self.manager.fetch_all(urls=None)
+
+        mock_sitemap.assert_called_once()
+        self.assertEqual(result.total, 2)
+        self.assertEqual(result.success_count, 2)
+        self.assertEqual(result.failure_count, 0)
+        self.assertEqual(len(result.items), 2)
 
     # ========================================================================
     # User Story 1: Robust Resource Fetching - Retry Logic Tests
